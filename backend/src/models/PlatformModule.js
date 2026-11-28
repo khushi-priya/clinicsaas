@@ -1,0 +1,2 @@
+'use strict';
+module.exports = (sequelize, D) => sequelize.define('PlatformModule', { id: { type: D.INTEGER, primaryKey: true, autoIncrement: true }, code: { type: D.STRING(60), allowNull: false, unique: true }, name: { type: D.STRING(120), allowNull: false }, description: D.STRING(1000), isAvailable: { type: D.BOOLEAN, allowNull: false, defaultValue: true } }, { tableName: 'platform_modules', timestamps: true });

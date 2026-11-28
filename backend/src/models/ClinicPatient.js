@@ -1,0 +1,43 @@
+"use strict";
+module.exports = (sequelize, DataTypes) =>
+  sequelize.define(
+    "ClinicPatient",
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      clinicId: { type: DataTypes.INTEGER, allowNull: false },
+      userId: { type: DataTypes.INTEGER, allowNull: true },
+      branchId: { type: DataTypes.INTEGER, allowNull: true },
+      patientNumber: { type: DataTypes.STRING(40), allowNull: false },
+      firstName: { type: DataTypes.STRING(100), allowNull: false },
+      lastName: { type: DataTypes.STRING(100), allowNull: false },
+      dateOfBirth: { type: DataTypes.DATEONLY, allowNull: true },
+      gender: {
+        type: DataTypes.ENUM("male", "female", "other", "unspecified"),
+        allowNull: false,
+        defaultValue: "unspecified",
+      },
+      phone: { type: DataTypes.STRING(30), allowNull: true },
+      email: { type: DataTypes.STRING(190), allowNull: true },
+      address: { type: DataTypes.STRING(255), allowNull: true },
+      city: { type: DataTypes.STRING(100), allowNull: true },
+      state: { type: DataTypes.STRING(100), allowNull: true },
+      district: { type: DataTypes.STRING(100), allowNull: true },
+      postalCode: { type: DataTypes.STRING(20), allowNull: true },
+      emergencyContactName: { type: DataTypes.STRING(150), allowNull: true },
+      emergencyContactPhone: { type: DataTypes.STRING(30), allowNull: true },
+      bloodGroup: { type: DataTypes.STRING(5), allowNull: true },
+      medicalHistory: { type: DataTypes.TEXT, allowNull: true },
+      allergies: { type: DataTypes.JSON, allowNull: true },
+      existingConditions: { type: DataTypes.JSON, allowNull: true },
+      currentMedications: { type: DataTypes.JSON, allowNull: true },
+      surgicalHistory: { type: DataTypes.TEXT, allowNull: true },
+      familyHistory: { type: DataTypes.TEXT, allowNull: true },
+      status: {
+        type: DataTypes.ENUM("active", "inactive"),
+        allowNull: false,
+        defaultValue: "active",
+      },
+      createdBy: { type: DataTypes.INTEGER, allowNull: false },
+    },
+    { tableName: "clinic_patients", timestamps: true },
+  );

@@ -1,0 +1,2 @@
+'use strict';
+module.exports = (sequelize, D) => sequelize.define('SubscriptionEvent', { id: { type: D.INTEGER, primaryKey: true, autoIncrement: true }, subscriptionId: { type: D.INTEGER, allowNull: false }, actorId: D.INTEGER, action: { type: D.STRING(60), allowNull: false }, previousPlanId: D.INTEGER, nextPlanId: D.INTEGER, previousStatus: D.STRING(30), nextStatus: D.STRING(30), notes: D.STRING(1000), createdAt: { type: D.DATE, allowNull: false, defaultValue: D.NOW } }, { tableName: 'subscription_events', timestamps: false });

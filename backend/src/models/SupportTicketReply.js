@@ -1,0 +1,2 @@
+'use strict';
+module.exports = (sequelize, D) => sequelize.define('SupportTicketReply', { id: { type: D.INTEGER, primaryKey: true, autoIncrement: true }, ticketId: { type: D.INTEGER, allowNull: false }, authorId: { type: D.INTEGER, allowNull: false }, body: { type: D.TEXT, allowNull: false }, isInternal: { type: D.BOOLEAN, allowNull: false, defaultValue: false }, createdAt: { type: D.DATE, allowNull: false, defaultValue: D.NOW } }, { tableName: 'support_ticket_replies', timestamps: false });

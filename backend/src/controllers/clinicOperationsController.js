@@ -1,0 +1,17 @@
+'use strict';
+const service = require('../services/clinicOperationsService');
+const { success, created, asyncHandler } = require('../utils/responseHandler');
+const patients = asyncHandler(async (req,res) => success(res,{ data: await service.listPatients(req.clinicContext, req.branchScope, req.query) }));
+const createPatient = asyncHandler(async (req,res) => { const body = { ...req.body }; if (!req.clinicContext.permissions.has('medical_records.create')) for (const field of ['medicalHistory','allergies','existingConditions','currentMedications','surgicalHistory','familyHistory']) delete body[field]; return created(res,{ data: await service.createPatient(req.clinicContext, req.user.id, body, req) }); });
+const updatePatient = asyncHandler(async (req,res) => { const body = { ...req.body }; const includeClinical = req.clinicContext.permissions.has('medical_records.update'); if (!includeClinical) for (const field of ['medicalHistory','allergies','existingConditions','currentMedications','surgicalHistory','familyHistory']) delete body[field]; return success(res,{ data: await service.updatePatient(req.clinicContext, req.params.id, body, req.user.id, req, includeClinical) }); });
+const patientDetail = asyncHandler(async (req,res) => success(res,{ data: await service.patientDetail(req.clinicContext, req.params.id, req.clinicContext.permissions.has('medical_records.view'), req.clinicContext.permissions.has('appointments.view'), req.branchScope) }));
+const appointments = asyncHandler(async (req,res) => success(res,{ data: await service.listAppointments(req.clinicContext, req.branchScope, req.query) }));
+const createAppointment = asyncHandler(async (req,res) => created(res,{ data: await service.createAppointment(req.clinicContext, req.user.id, req.body, req) }));
+const createWalkIn = asyncHandler(async (req,res) => created(res,{ data: await service.createWalkIn(req.clinicContext, req.branchScope, req.user.id, req.body, req) }));
+const updateAppointment = asyncHandler(async (req,res) => success(res,{ data: await service.setAppointmentStatus(req.clinicContext, req.branchScope, req.params.id, req.body.status, req.user.id, req) }));
+const rescheduleAppointment = asyncHandler(async (req,res) => success(res,{ data: await service.rescheduleAppointment(req.clinicContext, req.branchScope, req.params.id, req.body, req.user.id, req) }));
+const queue = asyncHandler(async (req,res) => { const d = req.query.date || new Date().toISOString().slice(0,10); return success(res,{ data: await service.listQueue(req.clinicContext, req.branchScope, d, req.query.branchId) }); });
+const updateQueueStatus = asyncHandler(async (req,res) => success(res,{ data: await service.updateQueueStatus(req.clinicContext, req.branchScope, req.params.id, req.body.status, req.user.id, req) }));
+const appointmentOptions = asyncHandler(async (req,res) => success(res,{ data: await service.appointmentOptions(req.clinicContext, req.branchScope) }));
+const appointmentSlots = asyncHandler(async (req,res) => success(res,{ data: await service.appointmentSlots(req.clinicContext, req.branchScope, req.query) }));
+module.exports = { patients, createPatient, updatePatient, patientDetail, appointments, createAppointment, createWalkIn, updateAppointment, rescheduleAppointment, queue, updateQueueStatus, appointmentOptions, appointmentSlots };

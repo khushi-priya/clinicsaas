@@ -1,0 +1,104 @@
+'use strict';
+
+const clinicService = require('../services/superAdminClinicService');
+const categoryService = require('../services/clinicCategoryService');
+const userService = require('../services/superAdminUserService');
+const staffService = require('../services/superAdminStaffService');
+const patientService = require('../services/superAdminPatientService');
+const platformService = require('../services/superAdminPlatformService');
+const supportService = require('../services/supportTicketService');
+const { success, asyncHandler } = require('../utils/responseHandler');
+
+const dashboard = asyncHandler(async (req, res) => success(res, { data: await clinicService.dashboard(req.query) }));
+const listRequests = asyncHandler(async (req, res) => success(res, { data: await clinicService.listRequests(req.query) }));
+const requestDetails = asyncHandler(async (req, res) => success(res, { data: await clinicService.requestDetails(req.params.id) }));
+const approve = asyncHandler(async (req, res) => {
+  const result = await clinicService.approveClinic(req.params.id, req);
+  return success(res, { message: 'Clinic approved', data: result });
+});
+const reject = asyncHandler(async (req, res) => {
+  const result = await clinicService.rejectClinic(req.params.id, req.body.reason, req);
+  return success(res, { message: 'Clinic rejected', data: result });
+});
+const listClinics = asyncHandler(async (req, res) => success(res, { data: await clinicService.listClinics(req.query) }));
+const createClinic = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Clinic created and owner invitation issued', data: await clinicService.createClinic(req.body, req) }));
+const clinicDetails = asyncHandler(async (req, res) => success(res, { data: await clinicService.clinicDetails(req.params.id) }));
+const updateClinic = asyncHandler(async (req, res) => success(res, { message: 'Clinic updated', data: await clinicService.updateClinic(req.params.id, req.body, req) }));
+const suspend = asyncHandler(async (req, res) => {
+  const result = await clinicService.changeClinicStatus(req.params.id, 'suspend', req.body.reason, req);
+  return success(res, { message: 'Clinic suspended', data: result });
+});
+const reactivate = asyncHandler(async (req, res) => {
+  const result = await clinicService.changeClinicStatus(req.params.id, 'reactivate', null, req);
+  return success(res, { message: 'Clinic reactivated', data: result });
+});
+
+const listCategories = asyncHandler(async (req, res) => success(res, { data: await categoryService.list(req.query) }));
+const categoryDetails = asyncHandler(async (req, res) => success(res, { data: await categoryService.get(req.params.id) }));
+const createCategory = asyncHandler(async (req, res) => {
+  const data = await categoryService.create(req.body, req);
+  return success(res, { status: 201, message: 'Clinic category created', data });
+});
+const updateCategory = asyncHandler(async (req, res) => success(res, { message: 'Clinic category updated', data: await categoryService.update(req.params.id, req.body, req) }));
+const setCategoryStatus = asyncHandler(async (req, res) => success(res, { message: 'Clinic category status updated', data: await categoryService.setStatus(req.params.id, req.body.status, req) }));
+const deleteCategory = asyncHandler(async (req, res) => success(res, { message: 'Clinic category deleted', data: await categoryService.remove(req.params.id, req) }));
+const listUsers = asyncHandler(async (req, res) => success(res, { data: await userService.list(req.query) }));
+const userDetails = asyncHandler(async (req, res) => success(res, { data: await userService.details(req.params.id) }));
+const updateUser = asyncHandler(async (req, res) => success(res, { message: 'User details updated', data: await userService.update(req.params.id, req.body, req) }));
+const setUserStatus = asyncHandler(async (req, res) => success(res, { message: 'User status updated', data: await userService.setStatus(req.params.id, req.body.status, req) }));
+const deleteUser = asyncHandler(async (req, res) => success(res, { message: 'User deleted', data: await userService.remove(req.params.id, req) }));
+const userInviteOptions = asyncHandler(async (req, res) => success(res, { data: await userService.inviteOptions(req.params.id) }));
+const inviteUser = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Clinic user invited', data: await userService.invite(req, req.body) }));
+const listStaff = asyncHandler(async (req, res) => success(res, { data: await staffService.list(req.query) }));
+const createStaff = inviteUser;
+const staffDetails = asyncHandler(async (req, res) => success(res, { data: await staffService.details(req.params.id) }));
+const updateStaff = asyncHandler(async (req, res) => success(res, { message: 'Clinic staff updated', data: await staffService.update(req.params.id, req.body, req) }));
+const setStaffStatus = asyncHandler(async (req, res) => success(res, { message: 'Clinic staff status updated', data: await staffService.setStatus(req.params.id, req.body.status, req) }));
+const resendStaffInvite = asyncHandler(async (req, res) => success(res, { message: 'Staff invitation resent', data: await staffService.resend(req.params.id, req) }));
+const revokeStaffInvite = asyncHandler(async (req, res) => success(res, { message: 'Staff invitation revoked', data: await staffService.revoke(req.params.id, req) }));
+const removeStaffAccess = asyncHandler(async (req, res) => success(res, { message: 'Staff access removed', data: await staffService.removeAccess(req.params.id, req) }));
+const listPatients = asyncHandler(async (req, res) => success(res, { data: await patientService.list(req.query) }));
+const patientDetails = asyncHandler(async (req, res) => success(res, { data: await patientService.details(req.params.id) }));
+const updatePatient = asyncHandler(async (req, res) => success(res, { message: 'Patient updated', data: await patientService.update(req.params.id, req.body, req) }));
+const setPatientStatus = asyncHandler(async (req, res) => success(res, { message: 'Patient status updated', data: await patientService.setStatus(req.params.id, req.body.status, req) }));
+const patientBranches = asyncHandler(async (req, res) => success(res, { data: { branches: await patientService.branches(req.params.id) } }));
+const listClinicPatients = asyncHandler(async (req, res) => success(res, { data: await patientService.listClinicRegistrations(req.query) }));
+const registerClinicPatient = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Patient registered with the selected clinic', data: await patientService.registerClinicPatient(req.body, req) }));
+const setClinicPatientStatus = asyncHandler(async (req, res) => success(res, { message: 'Clinic patient status updated', data: await patientService.setClinicPatientStatus(req.params.id, req.body.status, req) }));
+const clinicPatientDetails = asyncHandler(async (req, res) => success(res, { data: await patientService.clinicRegistrationDetails(req.params.id) }));
+const listPlans = asyncHandler(async (req, res) => success(res, { data: await platformService.plans(req.query) }));
+const planDetails = asyncHandler(async (req, res) => success(res, { data: await platformService.planDetails(req.params.id) }));
+const createPlan = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Subscription plan created', data: await platformService.savePlan(req.body, req.user, req) }));
+const updatePlan = asyncHandler(async (req, res) => success(res, { message: 'Subscription plan updated', data: await platformService.savePlan(req.body, req.user, req, req.params.id) }));
+const setPlanStatus = asyncHandler(async (req, res) => success(res, { message: 'Subscription plan status updated', data: await platformService.setPlanStatus(req.params.id, req.body.status, req) }));
+const deletePlan = asyncHandler(async (req, res) => success(res, { message: 'Subscription plan deleted', data: await platformService.deletePlan(req.params.id, req) }));
+const listModules = asyncHandler(async (req, res) => success(res, { data: await platformService.modules(req.query) }));
+const createModule = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Platform module created', data: await platformService.saveModule(req.body, req) }));
+const updateModule = asyncHandler(async (req, res) => success(res, { message: 'Platform module updated', data: await platformService.saveModule(req.body, req, req.params.id) }));
+const setModuleAvailability = asyncHandler(async (req, res) => success(res, { message: 'Platform module availability updated', data: await platformService.setModuleAvailability(req.params.id, req.body.isAvailable, req) }));
+const deleteModule = asyncHandler(async (req, res) => success(res, { message: 'Platform module deleted', data: await platformService.deleteModule(req.params.id, req) }));
+const listSubscriptions = asyncHandler(async (req, res) => success(res, { data: await platformService.subscriptions(req.query) }));
+const subscriptionDetails = asyncHandler(async (req, res) => success(res, { data: await platformService.subscriptionDetails(req.params.id) }));
+const createSubscription = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Subscription created; paid plans remain pending until actual payment is confirmed', data: await platformService.createSubscription(req.body, req) }));
+const changeSubscriptionPlan = asyncHandler(async (req, res) => success(res, { message: 'Plan changed; subscription is pending payment confirmation', data: await platformService.changeSubscriptionPlan(req.params.id, req.body.planId, req) }));
+const cancelSubscription = asyncHandler(async (req, res) => success(res, { message: 'Subscription cancelled', data: await platformService.cancelSubscription(req.params.id, req) }));
+const renewSubscription = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Renewal created and awaits payment confirmation', data: await platformService.renew(req.params.id, req) }));
+const extendSubscriptionGrace = asyncHandler(async (req, res) => success(res, { message: 'Grace period extended', data: await platformService.extendGrace(req.params.id, req.body.days, req) }));
+const listPayments = asyncHandler(async (req, res) => success(res, { data: await platformService.payments(req.query) }));
+const listInvoices = asyncHandler(async (req, res) => success(res, { data: await platformService.invoices(req.query) }));
+const invoiceDetails = asyncHandler(async (req, res) => success(res, { data: await platformService.invoiceDetails(req.params.id) }));
+const createInvoice = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Invoice issued; no payment has been recorded', data: await platformService.createInvoice(req.params.id, req.body, req) }));
+const listBranches = asyncHandler(async (req, res) => success(res, { data: await platformService.branches(req.query) }));
+const branchDetails = asyncHandler(async (req, res) => success(res, { data: await platformService.branchDetails(req.params.id) }));
+const createBranch = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Branch created', data: await platformService.createBranch(req.body, req) }));
+const updateBranch = asyncHandler(async (req, res) => success(res, { message: 'Branch updated', data: await platformService.updateBranch(req.params.id, req.body, req) }));
+const setBranchStatus = asyncHandler(async (req, res) => success(res, { message: 'Branch status updated', data: await platformService.setBranchStatus(req.params.id, req.body.status, req) }));
+const deleteBranch = asyncHandler(async (req, res) => success(res, { message: 'Branch deleted', data: await platformService.deleteBranch(req.params.id, req) }));
+const platformReports = asyncHandler(async (req, res) => success(res, { data: await platformService.reports(req.query) }));
+const auditLogs = asyncHandler(async (req, res) => success(res, { data: await platformService.auditLogs(req.query) }));
+const listSupportTickets = asyncHandler(async (req, res) => success(res, { data: await supportService.adminList(req.query) }));
+const supportTicketDetails = asyncHandler(async (req, res) => success(res, { data: await supportService.adminDetails(req.params.id) }));
+const updateSupportTicket = asyncHandler(async (req, res) => success(res, { message: 'Support ticket updated', data: await supportService.adminUpdate(req.params.id, req.body, req) }));
+const replySupportTicket = asyncHandler(async (req, res) => success(res, { message: 'Reply sent', data: await supportService.addReply(req.params.id, req.user, req.body, req, true) }));
+
+module.exports = { dashboard, listRequests, requestDetails, approve, reject, listClinics, createClinic, clinicDetails, updateClinic, suspend, reactivate, listCategories, categoryDetails, createCategory, updateCategory, setCategoryStatus, deleteCategory, listUsers, userDetails, updateUser, setUserStatus, deleteUser, userInviteOptions, inviteUser, listStaff, createStaff, staffDetails, updateStaff, setStaffStatus, resendStaffInvite, revokeStaffInvite, removeStaffAccess, listPatients, patientDetails, updatePatient, setPatientStatus, patientBranches, listClinicPatients, registerClinicPatient, clinicPatientDetails, setClinicPatientStatus, listPlans, planDetails, createPlan, updatePlan, setPlanStatus, deletePlan, listModules, createModule, updateModule, setModuleAvailability, deleteModule, listSubscriptions, subscriptionDetails, createSubscription, changeSubscriptionPlan, cancelSubscription, renewSubscription, extendSubscriptionGrace, listPayments, listInvoices, invoiceDetails, createInvoice, listBranches, branchDetails, createBranch, updateBranch, setBranchStatus, deleteBranch, platformReports, auditLogs, listSupportTickets, supportTicketDetails, updateSupportTicket, replySupportTicket };

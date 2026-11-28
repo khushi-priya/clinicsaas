@@ -1,0 +1,14 @@
+'use strict';
+const service = require('../services/patientPortalService');
+const { success, asyncHandler } = require('../utils/responseHandler');
+const profile = asyncHandler(async (req,res) => success(res,{ data: await service.profile(req.user.id) }));
+const updateProfile = asyncHandler(async (req,res) => success(res,{ message:'Profile updated', data: await service.updateProfile(req,req.body) }));
+const linkRecord = asyncHandler(async (req,res) => success(res,{ message:'Clinic record linked', data: await service.linkClinicRecord(req,req.body) }));
+const dashboard = asyncHandler(async (req,res) => success(res,{ data: await service.dashboard(req.user.id) }));
+const appointments = asyncHandler(async (req,res) => success(res,{ data: await service.appointments(req.user.id) }));
+const invoices = asyncHandler(async (req,res) => success(res,{ data: await service.invoices(req.user.id) }));
+const records = asyncHandler(async (req,res) => success(res,{ data: await service.records(req.user.id) }));
+const discover = asyncHandler(async (req,res) => success(res,{ data: await service.discovery(req.query) }));
+const slots = asyncHandler(async (req,res) => success(res,{ data: await service.slots(req.query) }));
+const book = asyncHandler(async (req,res) => success(res,{ status:201, message:'Appointment booked', data:{ appointment: await service.bookAppointment(req,req.body) } }));
+module.exports = { profile, updateProfile, linkRecord, dashboard, appointments, invoices, records, discover, slots, book };

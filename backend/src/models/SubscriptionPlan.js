@@ -1,0 +1,4 @@
+'use strict';
+module.exports = (sequelize, D) => sequelize.define('SubscriptionPlan', {
+  id: { type: D.INTEGER, primaryKey: true, autoIncrement: true }, code: { type: D.STRING(40), allowNull: false, unique: true }, name: { type: D.STRING(100), allowNull: false }, description: D.STRING(1000), monthlyPrice: D.DECIMAL(10, 2), annualPrice: D.DECIMAL(10, 2), trialDays: { type: D.INTEGER, allowNull: false, defaultValue: 0 }, graceDays: { type: D.INTEGER, allowNull: false, defaultValue: 0 }, maxDoctors: D.INTEGER, maxEmployees: D.INTEGER, maxBranches: D.INTEGER, maxPatients: D.INTEGER, storageCapacityMb: D.INTEGER, smsCredits: D.INTEGER, whatsappCredits: D.INTEGER, status: { type: D.ENUM('active', 'inactive'), allowNull: false, defaultValue: 'active' },
+}, { tableName: 'subscription_plans', timestamps: true });

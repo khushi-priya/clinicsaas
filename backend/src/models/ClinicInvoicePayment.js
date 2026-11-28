@@ -1,0 +1,4 @@
+'use strict';
+module.exports = (sequelize, DataTypes) => sequelize.define('ClinicInvoicePayment', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true }, clinicId: { type: DataTypes.INTEGER, allowNull: false }, branchId: { type: DataTypes.INTEGER, allowNull: true }, invoiceId: { type: DataTypes.INTEGER, allowNull: false }, amount: { type: DataTypes.DECIMAL(12,2), allowNull: false }, method: { type: DataTypes.ENUM('cash','bank_transfer','card','upi','other','razorpay'), allowNull: false }, gatewayPaymentId: { type: DataTypes.STRING(80), allowNull: true }, reference: { type: DataTypes.STRING(120), allowNull: true }, receivedAt: { type: DataTypes.DATE, allowNull: false }, recordedBy: { type: DataTypes.INTEGER, allowNull: false },
+}, { tableName: 'clinic_invoice_payments', timestamps: true, indexes: [{ unique: true, fields: ['gatewayPaymentId'] }] });
