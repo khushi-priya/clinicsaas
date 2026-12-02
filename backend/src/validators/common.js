@@ -1,7 +1,7 @@
 'use strict';
 
 const { z } = require('zod');
-const { parseIdentifier, normalizeEmail, normalizeMobile, isEmail, isMobile } = require('../utils/identifiers');
+const { parseIdentifier, normalizeEmail, normalizeMobile, isEmail, isMobile, isValidMobileInput } = require('../utils/identifiers');
 
 const trimmed = (max, label = 'Value') => z.string({ required_error: `${label} is required` }).trim().min(1, `${label} is required`).max(max, `${label} is too long`);
 
@@ -10,7 +10,7 @@ const identifier = z
   .trim()
   .min(1, 'Email or mobile number is required')
   .max(190)
-  .refine((v) => v.includes('@') ? parseIdentifier(v)?.type === 'email' : /^\d{10}$/.test(v), 'Enter a valid email address or 10-digit mobile number');
+  .refine((v) => Boolean(parseIdentifier(v)), 'Enter a valid email address or Indian mobile number');
 
 const email = z
   .string()
@@ -22,9 +22,10 @@ const email = z
 const mobile = z
   .string()
   .trim()
-  .regex(/^\d{10}$/, 'Enter a 10-digit mobile number')
+  .max(25)
+  .refine(isValidMobileInput, 'Enter a valid 10-digit Indian mobile number, with or without +91')
   .transform((v) => normalizeMobile(v))
-  .refine((v) => isMobile(v), 'Enter a valid 10-digit mobile number');
+  .refine((v) => isMobile(v), 'Enter a valid 10-digit Indian mobile number');
 
 const optionalEmail = z.preprocess((v) => (v === '' || v === null ? undefined : v), email.optional());
 const optionalMobile = z.preprocess((v) => (v === '' || v === null ? undefined : v), mobile.optional());

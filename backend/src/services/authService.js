@@ -139,7 +139,7 @@ async function buildAuthState(user, sessionData) {
     isPatient,
     memberships: eligible.map((m) => serializeMembership(m, branchesByClinic)),
     activeClinic: activeMembership
-      ? { id: activeMembership.clinic.id, name: activeMembership.clinic.name, slug: activeMembership.clinic.slug, status: activeMembership.clinic.status }
+      ? { id: activeMembership.clinic.id, name: activeMembership.clinic.name, slug: activeMembership.clinic.slug, status: activeMembership.clinic.status, timeZone: activeMembership.clinic.timeZone || 'UTC' }
       : null,
     activeMembership: activeMembership
       ? {
@@ -287,24 +287,42 @@ async function loginWithOtp(req, { identifier, otp }) {
   const parsed = parseIdentifier(identifier);
   if (!parsed) throw badRequest('Invalid or expired code', { code: 'OTP_INVALID' });
   await otpService.verify({ identifier: parsed.value, purpose: OTP_PURPOSE.LOGIN, otp });
-  await otpService.consumeVerified({ identifier: parsed.value, purpose: OTP_PURPOSE.LOGIN });
-  const user = await findUserByIdentifier(parsed);
-  if (!user) throw badRequest('Invalid or expired code', { code: 'OTP_INVALID' });
-  assertAccountUsable(user);
+  const found = await findUserByIdentifier(parsed);
+  if (!found) throw badRequest('Invalid or expired code', { code: 'OTP_INVALID' });
+  const patientRole = await Role.findOne({ where: { slug: SYSTEM_ROLE.PATIENT, scope: 'platform' } });
+  const patientRoleLink = patientRole && await UserPlatformRole.findOne({ where: { userId: found.id, roleId: patientRole.id } });
+  if (!patientRoleLink) throw badRequest('Invalid or expired code', { code: 'OTP_INVALID' });
+
+  let activated = false;
+  const user = await sequelize.transaction(async (transaction) => {
+    const lockedUser = await User.findByPk(found.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!lockedUser || ![USER_STATUS.ACTIVE, USER_STATUS.PENDING].includes(lockedUser.status)) {
+      if (lockedUser) assertAccountUsable(lockedUser);
+      throw badRequest('Invalid or expired code', { code: 'OTP_INVALID' });
+    }
+    const verified = await otpService.consumeVerified({ identifier: parsed.value, purpose: OTP_PURPOSE.LOGIN, transaction });
+    if (verified.userId !== lockedUser.id) throw badRequest('Invalid or expired code', { code: 'OTP_INVALID' });
+    const contactPatch = parsed.type === 'email' ? { emailVerifiedAt: lockedUser.emailVerifiedAt || new Date() } : { mobileVerifiedAt: lockedUser.mobileVerifiedAt || new Date() };
+    activated = lockedUser.status === USER_STATUS.PENDING;
+    await lockedUser.update({ ...contactPatch, ...(activated ? { status: USER_STATUS.ACTIVE } : {}) }, { transaction });
+    if (activated) await audit.log({ userId: lockedUser.id, action: 'patient.account.activated', entityType: 'patient', entityId: lockedUser.id, req, transaction, metadata: { verificationMethod: 'otp', contactType: parsed.type } });
+    return lockedUser;
+  });
   return completeLogin(req, user, PORTAL.PATIENT);
 }
 
-async function sendLoginOtp({ identifier }) {
+async function sendLoginOtp({ identifier, suppressCooldown = true }) {
   const parsed = parseIdentifier(identifier);
-  if (!env.features.patientOtpLogin || !parsed) return;
+  if (!env.features.patientOtpLogin || !parsed) return null;
   const user = await findUserByIdentifier(parsed);
-  if (!user || user.status !== USER_STATUS.ACTIVE) return;
+  if (!user || ![USER_STATUS.ACTIVE, USER_STATUS.PENDING].includes(user.status)) return null;
   const roles = await loadPlatformRoles(user.id);
-  if (!roles.some((r) => r.slug === SYSTEM_ROLE.PATIENT)) return;
+  if (!roles.some((r) => r.slug === SYSTEM_ROLE.PATIENT)) return null;
   try {
-    await otpService.issue({ identifier: parsed.value, purpose: OTP_PURPOSE.LOGIN, userId: user.id });
+    return await otpService.issue({ identifier: parsed.value, purpose: OTP_PURPOSE.LOGIN, userId: user.id });
   } catch (err) {
-    if (err.code !== 'OTP_COOLDOWN') throw err;
+    if (suppressCooldown && err.code === 'OTP_COOLDOWN') return { delivered: true, deliveryMode: 'cooldown', resendAfterSeconds: err.errors?.[0]?.retryAfterSeconds };
+    throw err;
   }
 }
 

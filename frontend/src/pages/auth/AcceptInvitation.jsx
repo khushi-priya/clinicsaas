@@ -29,7 +29,7 @@ export default function AcceptInvitation() {
       subtitle="Set up your account to join your clinic team."
       footer={<Link to="/login" className="font-medium text-primary-700 hover:underline">Already activated? Log in</Link>}
     >
-      {loading && <LoadingSpinner label="Checking invitationâ€¦" />}
+      {loading && <LoadingSpinner label="Checking invitation..." />}
       {!loading && error && <ErrorMessage>{error}</ErrorMessage>}
       {!loading && invitation && (
         <>
@@ -37,7 +37,7 @@ export default function AcceptInvitation() {
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-navy-800 text-white"><Building2 className="h-5 w-5" /></span>
             <div className="text-sm">
               <p className="font-semibold text-slate-900">{invitation.clinicName}</p>
-              <p className="text-slate-600">{invitation.inviteeName} Â· invited as <strong>{invitation.roleName}</strong></p>
+              <p className="text-slate-600">{invitation.inviteeName}  |  invited as <strong>{invitation.roleName}</strong></p>
               <p className="text-slate-600">{invitation.email || invitation.mobile}</p>
             </div>
           </div>

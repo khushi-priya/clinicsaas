@@ -34,12 +34,14 @@ router.post('/staff/:id/resend-invitation', validateRequest(v.categoryParams, 'p
 router.post('/staff/:id/revoke-invitation', validateRequest(v.categoryParams, 'params'), c.revokeStaffInvite);
 router.delete('/staff/:id', validateRequest(v.categoryParams, 'params'), c.removeStaffAccess);
 router.get('/patients', validateRequest(v.patientListQuery, 'query'), c.listPatients);
+router.post('/patients/register', validateRequest(v.globalPatientRegistration), c.registerGlobalPatient);
 router.get('/patients/:id', validateRequest(v.categoryParams, 'params'), c.patientDetails);
 router.patch('/patients/:id', validateRequest(v.categoryParams, 'params'), validateRequest(v.patientUpdate), c.updatePatient);
 router.patch('/patients/:id/status', validateRequest(v.categoryParams, 'params'), validateRequest(v.patientStatus), c.setPatientStatus);
 router.get('/clinics/:id/branches', validateRequest(v.categoryParams, 'params'), c.patientBranches);
 router.get('/clinic-patients', validateRequest(v.clinicPatientListQuery, 'query'), c.listClinicPatients);
 router.post('/clinic-patients', validateRequest(v.patientRegistration), c.registerClinicPatient);
+router.post('/clinic-patients/link', validateRequest(v.clinicPatientLink), c.linkClinicPatient);
 router.get('/clinic-patients/:id', validateRequest(v.categoryParams, 'params'), c.clinicPatientDetails);
 router.patch('/clinic-patients/:id/status', validateRequest(v.categoryParams, 'params'), validateRequest(v.clinicPatientStatus), c.setClinicPatientStatus);
 router.get('/plans', validateRequest(pv.listQuery, 'query'), c.listPlans);

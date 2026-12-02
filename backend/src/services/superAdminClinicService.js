@@ -123,7 +123,9 @@ async function dashboard(query = {}) {
   const createdAt = dashboardDateRange(query);
   const [totalClinics, pendingRequests, approvedClinics, rejectedClinics, suspendedClinics, activeClinics, totalUsers, totalClinicAdministrators, totalClinicStaff, totalPatients, totalBranches, activeSubscriptions, recentRows, activityRows] = await Promise.all([
     Clinic.count({ where: { createdAt } }),
-    ClinicApprovalRequest.count({ where: { status: 'pending', createdAt } }),
+    // Pending approvals are an outstanding queue, so keep the count independent
+    // of the dashboard activity date filter.
+    ClinicApprovalRequest.count({ where: { status: 'pending' } }),
     ClinicApprovalRequest.count({ where: { status: 'approved', createdAt } }),
     Clinic.count({ where: { status: CLINIC_STATUS.REJECTED, createdAt } }),
     Clinic.count({ where: { status: CLINIC_STATUS.SUSPENDED, createdAt } }),

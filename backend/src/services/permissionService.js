@@ -53,6 +53,16 @@ function assertCanDelegate(actorPermissions, requestedSlugs) {
 }
 
 const canDelegateAll = (actorPermissions, slugs) => slugs.every((s) => actorPermissions.has(s));
+// Clinic owners administer clinic roles, but this delegation authority does not
+// add those clinical permissions to the owner's own authenticated permission set.
+const canGrant = (ctx, slug) => ctx.role?.slug === 'clinic_owner' || ctx.permissions.has(slug);
+function canDelegateForActor(ctx, slugs) {
+  return ctx.role?.slug === 'clinic_owner' || canDelegateAll(ctx.permissions, slugs);
+}
+function assertCanDelegateForActor(ctx, slugs) {
+  if (ctx.role?.slug === 'clinic_owner') return;
+  assertCanDelegate(ctx.permissions, slugs);
+}
 
 /** Branch access of a membership: all branches (branches.access_all) or the explicit assignments. */
 async function branchAccessFor({ userId, clinicId, permissions }) {
@@ -70,5 +80,8 @@ module.exports = {
   resolveRequestedPermissions,
   assertCanDelegate,
   canDelegateAll,
+  canGrant,
+  canDelegateForActor,
+  assertCanDelegateForActor,
   branchAccessFor,
 };

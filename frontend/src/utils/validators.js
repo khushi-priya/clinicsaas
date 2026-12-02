@@ -1,7 +1,15 @@
 export const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((v || '').trim());
-export const sanitizeMobileInput = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 10);
-export const mobileDigits = (v) => sanitizeMobileInput(String(v ?? '').replace(/\D/g, '').slice(-10));
-export const isMobile = (v) => /^\d{10}$/.test((v || '').trim());
+export const sanitizeMobileInput = (v) => {
+  let digits = String(v ?? '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  return digits.slice(0, 10);
+};
+export const mobileDigits = (v) => sanitizeMobileInput(v);
+export const isMobile = (v) => {
+  const digits = String(v ?? '').replace(/\D/g, '');
+  const national = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
+  return /^[6-9]\d{9}$/.test(national);
+};
 export const isIdentifier = (v) => isEmail(v) || isMobile(v);
 
 export function passwordChecks(password = '') {

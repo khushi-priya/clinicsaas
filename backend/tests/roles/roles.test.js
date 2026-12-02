@@ -36,9 +36,18 @@ describe('custom roles', () => {
     const slugs = (await h.models.Permission.findAll({ include: [{ model: h.models.Role, as: 'roles', where: { id: doctor.id }, through: { attributes: [] } }] })).map((p) => p.slug).sort();
     expect(slugs).toEqual([
       'appointments.update', 'appointments.view', 'consultations.create', 'consultations.finalize', 'consultations.update', 'consultations.view',
-      'lab.catalogue.view', 'lab.orders.create', 'lab.orders.view', 'lab.reports.view', 'lab.view', 'medical_records.history.view', 'patients.update', 'patients.view', 'pharmacy.view', 'prescriptions.create',
-      'prescriptions.view', 'reports.view',
+      'lab.catalogue.view', 'lab.orders.create', 'lab.orders.view', 'lab.reports.view', 'lab.view', 'medical_records.documents.preview', 'medical_records.documents.view', 'medical_records.history.view', 'patients.update', 'patients.view', 'pharmacy.view', 'prescriptions.create',
+      'prescriptions.view', 'queue.view', 'reports.view',
     ]);
+  });
+
+  test('clinic owner defaults keep consultation oversight but exclude clinical record access and mutations', async () => {
+    const role = await h.role('clinic_owner');
+    const assigned = await h.models.Permission.findAll({ include: [{ model: h.models.Role, as: 'roles', where: { id: role.id }, through: { attributes: [] } }] });
+    const slugs = assigned.map((permission) => permission.slug);
+    expect(slugs).toContain('consultations.view');
+    expect(slugs).toContain('appointments.view');
+    for (const slug of ['consultations.create', 'consultations.update', 'consultations.finalize', 'medical_records.view', 'medical_records.history.view', 'prescriptions.create', 'vitals.create']) expect(slugs).not.toContain(slug);
   });
 
   test('create custom role with permissions (transaction) bound to the caller clinic', async () => {
@@ -100,6 +109,20 @@ describe('custom roles', () => {
     const copy = await owner.post(`/clinic/roles/${doctor.id}/duplicate`, { name: 'Doctor Plus' });
     expect(copy.status).toBe(201);
     expect(copy.body.data.role.isEditable).toBe(true);
+  });
+
+  test('blank matrix cells are catalogued and selectable on a clinic-only system-role copy', async () => {
+    const matrix = await owner.get('/clinic/roles/permission-catalog');
+    const appointmentPermissions = matrix.body.data.modules.find((module) => module.module === 'appointments').permissions;
+    expect(appointmentPermissions.find((permission) => permission.slug === 'appointments.delete')?.grantable).toBe(true);
+
+    const accountant = await h.role('accountant');
+    const copy = await owner.post(`/clinic/roles/${accountant.id}/duplicate`, { name: 'Appointment Administrator' });
+    expect(copy.status).toBe(201);
+    const saved = await owner.put(`/clinic/roles/${copy.body.data.role.id}/permissions`, { permissions: ['appointments.delete'] });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.role.permissions.map((permission) => permission.slug)).toEqual(['appointments.delete']);
+    expect(await h.models.RolePermission.findOne({ where: { roleId: accountant.id, permissionId: appointmentPermissions.find((permission) => permission.slug === 'appointments.delete').id } })).toBeNull();
   });
 
   test('system roles cannot be edited or deleted by a clinic', async () => {

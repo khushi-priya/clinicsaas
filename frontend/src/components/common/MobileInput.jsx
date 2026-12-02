@@ -10,7 +10,7 @@ export default function MobileInput({ value, onChange, ...props }) {
     maxLength={10}
     pattern="[0-9]{10}"
     value={mobileDigits(value)}
-    onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, 10))}
+    onChange={(event) => onChange(mobileDigits(event.target.value))}
     placeholder={props.placeholder || '10-digit mobile number'}
   />;
 }

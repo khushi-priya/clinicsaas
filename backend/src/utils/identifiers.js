@@ -24,13 +24,23 @@ function normalizeMobile(value) {
   if (v.startsWith('00')) v = `+${v.slice(2)}`;
   if (!v.startsWith('+')) {
     if (/^\d{10}$/.test(v)) v = `${env.defaultCountryCode}${v}`;
+    else if (/^91\d{10}$/.test(v)) v = `+${v}`;
     else if (/^\d+$/.test(v)) v = `+${v}`;
   }
   return v;
 }
 
 const isEmail = (v) => typeof v === 'string' && EMAIL_RE.test(v);
-const isMobile = (v) => typeof v === 'string' && MOBILE_RE.test(v);
+const isMobile = (v) => {
+  if (typeof v !== 'string' || !MOBILE_RE.test(v)) return false;
+  // Indian numbers must contain exactly ten national digits and begin with 6–9.
+  if (v.startsWith('+91')) return /^\+91[6-9]\d{9}$/.test(v);
+  return true;
+};
+
+function isValidMobileInput(value) {
+  return isMobile(normalizeMobile(value));
+}
 
 /** Classifies a login / OTP identifier. Returns { type, value } or null. */
 function parseIdentifier(raw) {
@@ -72,6 +82,7 @@ module.exports = {
   parseIdentifier,
   isEmail,
   isMobile,
+  isValidMobileInput,
   slugify,
   maskEmail,
   maskMobile,

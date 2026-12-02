@@ -10,9 +10,13 @@ import {
   ShieldCheck,
   Trash2,
   X,
+  MessageCircle,
 } from "lucide-react";
+
 import { clinicService as api } from "../../services/clinicService";
 import StatusToggle from "../../components/common/StatusToggle";
+
+
 
 const card =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
@@ -23,18 +27,30 @@ const button =
 const input =
   "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm";
 
-function Page({ title, description, children, onRefresh, action }) {
+
+function Page({
+  title,
+  description,
+  children,
+  onRefresh,
+  action,
+  refreshing = false,
+}) {
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-primary-700">
             Platform administration
           </p>
+
           <h1 className="mt-1 text-2xl font-bold text-slate-900">
             {title}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">{description}</p>
+
+          <p className="mt-1 text-sm text-slate-600">
+            {description}
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -43,11 +59,16 @@ function Page({ title, description, children, onRefresh, action }) {
           {onRefresh && (
             <button
               type="button"
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm hover:bg-slate-50"
+              disabled={refreshing}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
               onClick={onRefresh}
             >
-              <RefreshCw className="mr-2 inline h-4 w-4" />
-              Refresh
+              <RefreshCw
+                className={`h-4 w-4 ${
+                  refreshing ? "animate-spin" : ""
+                }`}
+              />
+              {refreshing ? "Refreshing..." : "Refresh"}
             </button>
           )}
         </div>
@@ -57,6 +78,7 @@ function Page({ title, description, children, onRefresh, action }) {
     </div>
   );
 }
+
 
 function useLoad(loader, deps = []) {
   const [data, setData] = useState(null);
@@ -1697,7 +1719,7 @@ export function BranchAdministration() {
                 <button
                   type="submit"
                   className={button}
-                  disabled={!canCreate || a.error !== ""}
+                  disabled={!canCreate}
                 >
                   {editingBranch ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                   {editingBranch ? "Save branch" : "Create branch"}
@@ -2027,136 +2049,406 @@ export function SupportManagement() {
 // CLINIC SUPPORT
 // ======================================================
 
+
 export function ClinicSupport() {
-  const q = useLoad(() => api.clinicSupportTickets({ limit: 100 }), []);
+  const q = useLoad(
+    () => api.clinicSupportTickets({ limit: 100 }),
+    []
+  );
+
   const a = useAction(q.refresh);
 
-  const [f, F] = useState({
+  const initialForm = {
     subject: "",
     priority: "normal",
     description: "",
-  });
+  };
 
+  const [f, F] = useState(initialForm);
   const [ticket, T] = useState(null);
   const [reply, R] = useState("");
+  const [showModal, setShowModal] = useState(false);
+
+  function openCreateModal() {
+    F({ ...initialForm });
+    setShowModal(true);
+  }
+
+  function closeCreateModal() {
+    if (a.error) {
+      // Keep the form available so the user can correct or retry.
+    }
+    setShowModal(false);
+  }
+
+  async function openTicket(id) {
+    const result = await api.clinicSupportTicket(id);
+    T(result.data || result);
+    R("");
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+
+    await a.run(async () => {
+      await api.createClinicSupportTicket({
+        subject: f.subject.trim(),
+        priority: f.priority,
+        description: f.description.trim(),
+      });
+
+      F({ ...initialForm });
+      setShowModal(false);
+      T(null);
+      R("");
+    });
+  }
+
+  async function handleReply(e) {
+    e.preventDefault();
+
+    if (!ticket || !reply.trim()) return;
+
+    await a.run(async () => {
+      await api.replyClinicSupportTicket(ticket.id, {
+        body: reply.trim(),
+      });
+
+      await openTicket(ticket.id);
+    });
+  }
+
+  const requests = q.data?.items || [];
 
   return (
     <Page
       title="Support"
       description="Contact ClinicSuite support and track your requests."
       onRefresh={q.refresh}
+      refreshing={q.busy}
+      action={
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className={button}
+        >
+          <Plus className="h-4 w-4" />
+          Submit request
+        </button>
+      }
     >
       <Alert error={q.error || a.error} />
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <form
-          className={card + " space-y-3"}
-          onSubmit={(e) => {
-            e.preventDefault();
-
-            a.run(async () => {
-              await api.createClinicSupportTicket(f);
-
-              F({
-                subject: "",
-                priority: "normal",
-                description: "",
-              });
-            });
-          }}
+      {/* CREATE SUPPORT REQUEST POPUP */}
+      {showModal && (
+        <Modal
+          title="Create a support request"
+          description="Describe the issue and our support team will get back to you."
+          onClose={closeCreateModal}
+          maxWidth="max-w-xl"
         >
-          <h2 className="font-semibold">Create a request</h2>
+          <form onSubmit={handleSubmit}>
+            <div className="space-y-5 p-6">
 
-          <input
-            className={input}
-            placeholder="Subject"
-            required
-            value={f.subject}
-            onChange={(e) =>
-              F({ ...f, subject: e.target.value })
-            }
-          />
+              <label className="block text-sm font-semibold text-slate-700">
+                Subject *
+                <input
+                  className={input + " mt-2"}
+                  placeholder="e.g. Unable to book an appointment"
+                  value={f.subject}
+                  onChange={(e) =>
+                    F((prev) => ({
+                      ...prev,
+                      subject: e.target.value,
+                    }))
+                  }
+                  required
+                  maxLength={200}
+                />
+              </label>
 
-          <select
-            className={input}
-            value={f.priority}
-            onChange={(e) =>
-              F({ ...f, priority: e.target.value })
-            }
-          >
-            {["low", "normal", "high", "urgent"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
+              <label className="block text-sm font-semibold text-slate-700">
+                Priority
 
-          <textarea
-            className={input}
-            placeholder="Describe the issue"
-            required
-            value={f.description}
-            onChange={(e) =>
-              F({ ...f, description: e.target.value })
-            }
-          />
+                <select
+                  className={input + " mt-2"}
+                  value={f.priority}
+                  onChange={(e) =>
+                    F((prev) => ({
+                      ...prev,
+                      priority: e.target.value,
+                    }))
+                  }
+                >
+                  <option value="low">Low</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </label>
 
-          <button className={button}>Submit request</button>
-        </form>
+              <label className="block text-sm font-semibold text-slate-700">
+                Description *
+                <textarea
+                  className={input + " mt-2"}
+                  rows={5}
+                  placeholder="Explain your issue in detail..."
+                  value={f.description}
+                  onChange={(e) =>
+                    F((prev) => ({
+                      ...prev,
+                      description: e.target.value,
+                    }))
+                  }
+                  required
+                  maxLength={5000}
+                />
+              </label>
 
-        <div className={card}>
-          <h2 className="mb-3 font-semibold">Your requests</h2>
+              <p className="text-xs text-slate-500">
+                Please provide enough details to help our support
+                team understand and resolve your issue.
+              </p>
+            </div>
 
-          <div className="space-y-2">
-            {(q.data?.items || []).map((x) => (
+            <div className="flex justify-end gap-3 border-t bg-slate-50 px-6 py-4">
               <button
-                key={x.id}
-                onClick={async () => {
-                  const r = await api.clinicSupportTicket(x.id);
-                  T(r.data || r);
-                }}
-                className="block w-full rounded-xl bg-slate-50 p-3 text-left"
+                type="button"
+                onClick={closeCreateModal}
+                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
-                <b>{x.subject}</b>
-                <span className="float-right text-xs">{x.status}</span>
+                Cancel
               </button>
-            ))}
+
+              <button
+                type="submit"
+                className={button}
+                disabled={!f.subject.trim() || !f.description.trim()}
+              >
+                <Plus className="h-4 w-4" />
+                Submit request
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* SUPPORT REQUESTS AND CONVERSATION */}
+      <div className="grid w-full min-w-0 gap-5 xl:grid-cols-2">
+
+        {/* YOUR REQUESTS */}
+        <div className={card + " min-w-0"}>
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                Your requests
+              </h2>
+
+              <p className="mt-1 text-sm text-slate-500">
+                View and track your support tickets.
+              </p>
+            </div>
+
+            <span className="rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-700">
+              {requests.length} requests
+            </span>
           </div>
 
-          {ticket && (
-            <div className="mt-4 border-t pt-4">
-              <h3 className="font-semibold">{ticket.subject}</h3>
+          {q.busy && requests.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-500">
+              <RefreshCw className="mx-auto mb-3 h-6 w-6 animate-spin" />
+              Loading your requests...
+            </div>
+          ) : requests.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 px-4 py-12 text-center">
+              <ShieldCheck className="mx-auto mb-3 h-9 w-9 text-slate-400" />
 
-              {(ticket.replies || [])
-                .filter((r) => !r.isInternal)
-                .map((r) => (
-                  <p key={r.id} className="py-2 text-sm">
-                    {r.body}
-                  </p>
-                ))}
+              <h3 className="font-semibold text-slate-700">
+                No support requests yet
+              </h3>
 
-              <form
-                className="mt-3 flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
+              <p className="mt-1 text-sm text-slate-500">
+                Click Submit request to contact ClinicSuite support.
+              </p>
 
-                  a.run(() =>
-                    api.replyClinicSupportTicket(ticket.id, {
-                      body: reply,
-                    })
-                  );
-
-                  R("");
-                }}
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="mt-4 text-sm font-semibold text-primary-700 hover:underline"
               >
-                <input
-                  className={input}
-                  required
-                  value={reply}
-                  onChange={(e) => R(e.target.value)}
-                  placeholder="Reply"
-                />
+                Create your first request
+              </button>
+            </div>
+          ) : (
+            <div className="max-h-[650px] space-y-3 overflow-y-auto pr-1">
+              {requests.map((x) => {
+                const active = ticket?.id === x.id;
 
-                <button className={button}>Send</button>
-              </form>
+                return (
+                  <button
+                    key={x.id}
+                    type="button"
+                    onClick={() => {
+                      a.run(() => openTicket(x.id));
+                    }}
+                    className={`block w-full rounded-xl border p-4 text-left transition ${
+                      active
+                        ? "border-primary-500 bg-primary-50"
+                        : "border-slate-200 bg-white hover:border-primary-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="break-words font-semibold text-slate-900">
+                          {x.subject}
+                        </h3>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                          Ticket #{x.id}
+                        </p>
+                      </div>
+
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-700">
+                        {(x.status || "open").replace(/_/g, " ")}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                      <span>
+                        Priority:{" "}
+                        <strong className="capitalize text-slate-700">
+                          {x.priority || "normal"}
+                        </strong>
+                      </span>
+
+                      {x.createdAt && (
+                        <span>
+                          {new Date(x.createdAt).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* TICKET CONVERSATION */}
+        <div className={card + " flex min-w-0 flex-col"}>
+          {ticket ? (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                <div>
+                  <h2 className="break-words text-lg font-bold text-slate-900">
+                    {ticket.subject}
+                  </h2>
+
+                  <p className="mt-1 text-sm text-slate-500">
+                    Ticket #{ticket.id}
+                  </p>
+                </div>
+
+                <span className="rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold capitalize text-primary-700">
+                  {(ticket.status || "open").replace(/_/g, " ")}
+                </span>
+              </div>
+
+              <div className="my-4 max-h-[400px] flex-1 space-y-3 overflow-y-auto">
+                {ticket.description && (
+                  <div className="rounded-xl bg-slate-50 p-4">
+                    <p className="mb-2 text-xs font-semibold text-slate-500">
+                      YOUR REQUEST
+                    </p>
+
+                    <p className="whitespace-pre-wrap text-sm text-slate-700">
+                      {ticket.description}
+                    </p>
+                  </div>
+                )}
+
+                {(ticket.replies || [])
+                  .filter((r) => !r.isInternal)
+                  .map((r) => (
+                    <div
+                      key={r.id}
+                      className="rounded-xl border border-slate-200 p-4"
+                    >
+                      <p className="mb-2 text-xs font-semibold text-primary-700">
+                        {r.author?.name || "Support team"}
+                      </p>
+
+                      <p className="whitespace-pre-wrap text-sm text-slate-700">
+                        {r.body}
+                      </p>
+
+                      {r.createdAt && (
+                        <p className="mt-2 text-xs text-slate-400">
+                          {new Date(r.createdAt).toLocaleString()}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+
+                {(ticket.replies || []).filter(
+                  (r) => !r.isInternal
+                ).length === 0 && (
+                  <p className="py-8 text-center text-sm text-slate-500">
+                    No replies yet. Our support team will respond here.
+                  </p>
+                )}
+              </div>
+
+              {ticket.status !== "resolved" &&
+                ticket.status !== "closed" && (
+                  <form
+                    onSubmit={handleReply}
+                    className="border-t border-slate-200 pt-4"
+                  >
+                    <label className="mb-2 block text-sm font-semibold text-slate-700">
+                      Reply to support
+                    </label>
+
+                    <textarea
+                      className={input}
+                      rows={3}
+                      placeholder="Write your message..."
+                      value={reply}
+                      onChange={(e) => R(e.target.value)}
+                      required
+                    />
+
+                    <div className="mt-3 flex justify-end">
+                      <button
+                        type="submit"
+                        className={button}
+                        disabled={!reply.trim()}
+                      >
+                        Send reply
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+              {(ticket.status === "resolved" ||
+                ticket.status === "closed") && (
+                <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+                  This support request is {ticket.status}. Replies are disabled.
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex min-h-[350px] flex-col items-center justify-center text-center">
+              <MessageCircle className="mb-4 h-10 w-10 text-slate-300" />
+
+              <h3 className="font-semibold text-slate-700">
+                Support conversation
+              </h3>
+
+              <p className="mt-2 max-w-xs text-sm text-slate-500">
+                Select a request from the list to view its details and
+                communicate with the ClinicSuite support team.
+              </p>
             </div>
           )}
         </div>
@@ -2164,3 +2456,4 @@ export function ClinicSupport() {
     </Page>
   );
 }
+

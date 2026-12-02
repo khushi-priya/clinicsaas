@@ -2,6 +2,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const { randomUUID } = require('crypto');
+const { createHash } = require('crypto');
 const root = path.resolve(__dirname, '../../private/medical-documents');
 const types = {
   'application/pdf': { extension: '.pdf', check: (b) => b.length >= 5 && b.subarray(0,5).toString('ascii') === '%PDF-' },
@@ -16,7 +17,7 @@ async function store(file) {
   const destination = path.resolve(root,key);
   if (!destination.startsWith(`${root}${path.sep}`)) throw new Error('Invalid document destination');
   await fs.mkdir(root,{recursive:true,mode:0o700}); await fs.writeFile(destination,file.buffer,{flag:'wx',mode:0o600});
-  return { key, path: destination, mimeType:file.mimetype, bytes:file.size };
+  return { key, path: destination, mimeType:file.mimetype, bytes:file.size, checksumSha256: createHash('sha256').update(file.buffer).digest('hex') };
 }
 function filePath(key) {
   if (typeof key !== 'string' || !/^[0-9a-f-]{36}\.(pdf|jpg|png)$/.test(key)) return null;

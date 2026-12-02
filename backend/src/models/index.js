@@ -49,7 +49,9 @@ const SubscriptionInvoice = require('./SubscriptionInvoice')(sequelize, DataType
 const ClinicInvoice = require('./ClinicInvoice')(sequelize, DataTypes);
 const ClinicInvoicePayment = require('./ClinicInvoicePayment')(sequelize, DataTypes);
 const ClinicConsultation = require('./ClinicConsultation')(sequelize, DataTypes);
+const ClinicPrescription = require('./ClinicPrescription')(sequelize, DataTypes);
 const ClinicVital = require('./ClinicVital')(sequelize, DataTypes);
+const ClinicTriageRecord = require('./ClinicTriageRecord')(sequelize, DataTypes);
 const PatientMedicalDocument = require('./PatientMedicalDocument')(sequelize, DataTypes);
 const SupportTicket = require('./SupportTicket')(sequelize, DataTypes);
 const SupportTicketReply = require('./SupportTicketReply')(sequelize, DataTypes);
@@ -90,15 +92,36 @@ ClinicConsultation.belongsTo(Clinic, { foreignKey: 'clinicId', as: 'clinic' });
 ClinicPatient.hasMany(ClinicConsultation, { foreignKey: 'patientId', as: 'consultations' });
 ClinicConsultation.belongsTo(ClinicPatient, { foreignKey: 'patientId', as: 'patient' });
 ClinicAppointment.hasOne(ClinicConsultation, { foreignKey: 'appointmentId', as: 'consultation' });
+ClinicConsultation.hasMany(ClinicAppointment, { foreignKey: 'followUpOfConsultationId', as: 'followUpAppointments' });
+ClinicAppointment.belongsTo(ClinicConsultation, { foreignKey: 'followUpOfConsultationId', as: 'followUpOfConsultation' });
 ClinicConsultation.belongsTo(ClinicAppointment, { foreignKey: 'appointmentId', as: 'appointment' });
 ClinicMembership.hasMany(ClinicConsultation, { foreignKey: 'doctorMembershipId', as: 'consultations' });
 ClinicConsultation.belongsTo(ClinicMembership, { foreignKey: 'doctorMembershipId', as: 'doctor' });
+Branch.hasMany(ClinicConsultation, { foreignKey: 'branchId', as: 'consultations' });
+ClinicConsultation.belongsTo(Branch, { foreignKey: 'branchId', as: 'branch' });
+ClinicConsultation.hasMany(ClinicPrescription, { foreignKey: 'consultationId', as: 'prescriptions' });
+ClinicPrescription.belongsTo(ClinicConsultation, { foreignKey: 'consultationId', as: 'consultation' });
+ClinicPrescription.belongsTo(Clinic, { foreignKey: 'clinicId', as: 'clinic' });
+ClinicPrescription.belongsTo(ClinicPatient, { foreignKey: 'patientId', as: 'patient' });
+ClinicPrescription.belongsTo(ClinicMembership, { foreignKey: 'doctorMembershipId', as: 'doctor' });
+ClinicPrescription.belongsTo(Branch, { foreignKey: 'branchId', as: 'branch' });
 Clinic.hasMany(ClinicVital, { foreignKey: 'clinicId', as: 'vitals' });
 ClinicVital.belongsTo(Clinic, { foreignKey: 'clinicId', as: 'clinic' });
 ClinicPatient.hasMany(ClinicVital, { foreignKey: 'patientId', as: 'vitals' });
 ClinicVital.belongsTo(ClinicPatient, { foreignKey: 'patientId', as: 'patient' });
+ClinicAppointment.hasMany(ClinicVital, { foreignKey: 'appointmentId', as: 'vitals' });
+ClinicVital.belongsTo(ClinicAppointment, { foreignKey: 'appointmentId', as: 'appointment' });
+User.hasMany(ClinicVital, { foreignKey: 'recordedBy', as: 'recordedVitals' });
+ClinicVital.belongsTo(User, { foreignKey: 'recordedBy', as: 'recorder' });
 ClinicConsultation.hasMany(ClinicVital, { foreignKey: 'consultationId', as: 'vitals' });
 ClinicVital.belongsTo(ClinicConsultation, { foreignKey: 'consultationId', as: 'consultation' });
+ClinicAppointment.hasOne(ClinicTriageRecord, { foreignKey: 'appointmentId', as: 'triageRecord' });
+ClinicTriageRecord.belongsTo(ClinicAppointment, { foreignKey: 'appointmentId', as: 'appointment' });
+ClinicTriageRecord.belongsTo(ClinicPatient, { foreignKey: 'patientId', as: 'patient' });
+ClinicTriageRecord.belongsTo(Clinic, { foreignKey: 'clinicId', as: 'clinic' });
+ClinicTriageRecord.belongsTo(Branch, { foreignKey: 'branchId', as: 'branch' });
+ClinicTriageRecord.belongsTo(User, { foreignKey: 'enteredBy', as: 'enteredByUser' });
+ClinicTriageRecord.belongsTo(User, { foreignKey: 'completedBy', as: 'completedByUser' });
 Clinic.hasMany(PatientMedicalDocument, { foreignKey: 'clinicId', as: 'medicalDocuments' });
 PatientMedicalDocument.belongsTo(Clinic, { foreignKey: 'clinicId', as: 'clinic' });
 ClinicPatient.hasMany(PatientMedicalDocument, { foreignKey: 'patientId', as: 'documents' });
@@ -192,6 +215,9 @@ ClinicAppointment.hasOne(ClinicQueueEntry, { foreignKey: 'appointmentId', as: 'q
 ClinicQueueEntry.belongsTo(ClinicAppointment, { foreignKey: 'appointmentId', as: 'appointment' });
 Branch.hasMany(ClinicQueueEntry, { foreignKey: 'branchId', as: 'queueEntries' });
 ClinicQueueEntry.belongsTo(Branch, { foreignKey: 'branchId', as: 'branch' });
+ClinicQueueEntry.belongsTo(User, { foreignKey: 'triageStartedBy', as: 'triageStarter' });
+ClinicQueueEntry.belongsTo(User, { foreignKey: 'triageCompletedBy', as: 'triageCompleter' });
+ClinicQueueEntry.belongsTo(User, { foreignKey: 'triageSkippedBy', as: 'triageSkipper' });
 
 // Membership belongs to User, Clinic and Role (+ the reverse has-many sides)
 ClinicMembership.belongsTo(User, { foreignKey: 'userId', as: 'user' });
@@ -343,7 +369,9 @@ module.exports = {
   ClinicInvoice,
   ClinicInvoicePayment,
   ClinicConsultation,
+  ClinicPrescription,
   ClinicVital,
+  ClinicTriageRecord,
   PatientMedicalDocument,
   SupportTicket,
   SupportTicketReply,

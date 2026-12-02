@@ -1,7 +1,7 @@
 'use strict';
 
 const { Op } = require('sequelize');
-const { sequelize, Clinic, ClinicWorkingHour, ClinicHoliday, BillingSetting, Branch, AuditLog, User, MediaAsset, ClinicCategory, ClinicSpeciality } = require('../models');
+const { sequelize, Clinic, ClinicQueueEntry, ClinicWorkingHour, ClinicHoliday, BillingSetting, Branch, AuditLog, User, MediaAsset, ClinicCategory, ClinicSpeciality } = require('../models');
 const audit = require('./auditService');
 const { AppError, badRequest, notFound } = require('../utils/errors');
 const { AUDIT } = require('../utils/constants');
@@ -45,8 +45,8 @@ async function updateProfile(req, ctx, body) {
 }
 
 async function getSettings(ctx) {
-  const { timeZone, currency, dateFormat, language } = ctx.clinic;
-  return { general: { timeZone, currency, dateFormat, language } };
+  const { timeZone, currency, dateFormat, language, triageEnabled, checkInEarlyMinutes } = ctx.clinic;
+  return { general: { timeZone, currency, dateFormat, language, triageEnabled: triageEnabled !== false, checkInEarlyMinutes: Number(checkInEarlyMinutes ?? 30) } };
 }
 
 async function getWebsiteReadiness(ctx, transaction) {
@@ -100,8 +100,11 @@ async function updateSettings(req, ctx, body) {
     const clinic = await Clinic.findOne({ where: { id: ctx.clinicId }, transaction, lock: transaction.LOCK.UPDATE });
     if (!clinic) throw notFound('Clinic not found');
     await clinic.update(body, { transaction });
+    if (body.triageEnabled === false) {
+      await ClinicQueueEntry.update({ status: 'ready_for_doctor', triageSkippedBy: req.user.id, triageSkippedAt: new Date() }, { where: { clinicId: ctx.clinicId, status: 'waiting_for_nurse' }, transaction });
+    }
     await audit.log({ userId: req.user.id, clinicId: ctx.clinicId, action: AUDIT.CLINIC_SETTINGS_UPDATED, entityType: 'clinic', entityId: ctx.clinicId, req, metadata: { fields: Object.keys(body) }, transaction });
-    return { general: { timeZone: clinic.timeZone, currency: clinic.currency, dateFormat: clinic.dateFormat, language: clinic.language } };
+    return { general: { timeZone: clinic.timeZone, currency: clinic.currency, dateFormat: clinic.dateFormat, language: clinic.language, triageEnabled: clinic.triageEnabled, checkInEarlyMinutes: Number(clinic.checkInEarlyMinutes ?? 30) } };
   });
 }
 

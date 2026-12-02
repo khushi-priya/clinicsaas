@@ -3,6 +3,8 @@
 const clinicAdmin = require('../services/clinicAdminService');
 const invoices = require('../services/clinicInvoiceService');
 const clinical = require('../services/clinicalRecordService');
+const operations = require('../services/clinicOperationsService');
+const prescriptions = require('../services/prescriptionService');
 const { success, asyncHandler } = require('../utils/responseHandler');
 const addressGeocoder = require('../services/openStreetMapGeocoder');
 
@@ -25,10 +27,17 @@ const razorpayOrder = asyncHandler(async (req, res) => success(res, { data: { or
 const verifyRazorpayPayment = asyncHandler(async (req, res) => success(res, { message: 'Razorpay payment verified', data: { invoice: await invoices.verifyRazorpayPayment(req, req.clinicContext, req.branchScope, req.params.id, req.body) } }));
 const searchBusinessAddress = asyncHandler(async (req, res) => success(res, { data: { results: await addressGeocoder.search(req.query.q) } }));
 const consultations = asyncHandler(async (req, res) => success(res, { data: await clinical.listConsultations(req.clinicContext, req.branchScope, req.query) }));
+const followUpRecommendations = asyncHandler(async (req, res) => success(res, { data: { items: await clinical.listFollowUpRecommendations(req.clinicContext, req.branchScope) } }));
 const createConsultation = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Consultation draft created', data: { consultation: await clinical.createConsultation(req, req.clinicContext, req.branchScope, req.body) } }));
 const updateConsultation = asyncHandler(async (req, res) => success(res, { message: 'Consultation draft saved', data: { consultation: await clinical.updateConsultation(req, req.clinicContext, req.branchScope, req.params.id, req.body) } }));
 const finalizeConsultation = asyncHandler(async (req, res) => success(res, { message: 'Consultation finalized', data: { consultation: await clinical.finalizeConsultation(req, req.clinicContext, req.branchScope, req.params.id) } }));
+const bookFollowUp = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Follow-up appointment booked', data: { appointment: await operations.createFollowUpAppointment(req.clinicContext, req.branchScope, req.user.id, req.params.id, req.body, req) } }));
+const listPrescriptions = asyncHandler(async (req, res) => success(res, { data: { prescriptions: await prescriptions.list(req.clinicContext, req.branchScope, req.params.id) } }));
+const createPrescription = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Prescription saved', data: { prescription: await prescriptions.create(req, req.clinicContext, req.branchScope, req.params.id, req.body) } }));
+const allPrescriptions = asyncHandler(async (req, res) => success(res, { data: { prescriptions: await prescriptions.list(req.clinicContext, req.branchScope) } }));
 const recordVitals = asyncHandler(async (req, res) => success(res, { status: 201, message: 'Vitals recorded', data: { vitals: await clinical.recordVitals(req, req.clinicContext, req.branchScope, req.params.patientId, req.body) } }));
 const patientHistory = asyncHandler(async (req, res) => success(res, { data: await clinical.patientHistory(req.clinicContext, req.branchScope, req.params.patientId) }));
+const triageRecord = asyncHandler(async (req, res) => success(res, { data: { appointment: await clinical.getTriageRecord(req.clinicContext, req.branchScope, req.params.appointmentId) } }));
+const saveTriageRecord = asyncHandler(async (req, res) => success(res, { message: 'Triage information saved', data: { triage: await clinical.saveTriageRecord(req, req.clinicContext, req.branchScope, req.params.appointmentId, req.body) } }));
 
-module.exports = { profile, updateProfile, publishWebsite, websiteReadiness, settings, updateSettings, workingHours, updateWorkingHours, auditLogs, billingSettings, updateBillingSettings, listInvoices, createInvoice, invoiceDetail, invoicePayment, razorpayOrder, verifyRazorpayPayment, searchBusinessAddress, consultations, createConsultation, updateConsultation, finalizeConsultation, recordVitals, patientHistory };
+module.exports = { profile, updateProfile, publishWebsite, websiteReadiness, settings, updateSettings, workingHours, updateWorkingHours, auditLogs, billingSettings, updateBillingSettings, listInvoices, createInvoice, invoiceDetail, invoicePayment, razorpayOrder, verifyRazorpayPayment, searchBusinessAddress, consultations, followUpRecommendations, createConsultation, updateConsultation, finalizeConsultation, bookFollowUp, listPrescriptions, allPrescriptions, createPrescription, recordVitals, patientHistory, triageRecord, saveTriageRecord };

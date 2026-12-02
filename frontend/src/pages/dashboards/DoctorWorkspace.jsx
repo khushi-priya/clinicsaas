@@ -1,113 +1,84 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, CalendarDays, ClipboardList, FilePlus2, RefreshCw, Save, Stethoscope } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Activity, CalendarDays, ClipboardList, RefreshCw, Stethoscope } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Button from '../../components/common/Button';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import SuccessMessage from '../../components/common/SuccessMessage';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
 import { clinicService } from '../../services/clinicService';
 import { errorMessage } from '../../services/api';
 
-const today = () => new Intl.DateTimeFormat('en-CA').format(new Date());
-const emptyForm = () => ({ speciality: '', chiefComplaints: '', symptoms: '', examinationFindings: '', diagnoses: '', treatmentPlan: '', doctorObservations: '', followUpDate: '', followUpRecommendations: '', shareWithPatient: false });
-const toForm = (row) => ({ speciality: row.speciality || '', chiefComplaints: row.chiefComplaints || '', symptoms: (row.symptoms || []).join('\n'), examinationFindings: row.examinationFindings || '', diagnoses: (row.diagnoses || []).map((d) => d.name).join('\n'), treatmentPlan: row.treatmentPlan || '', doctorObservations: row.doctorObservations || '', followUpDate: row.followUpDate || '', followUpRecommendations: row.followUpRecommendations || '', shareWithPatient: Boolean(row.shareWithPatient) });
-const toPayload = (form) => ({ speciality: form.speciality || null, chiefComplaints: form.chiefComplaints || null, symptoms: form.symptoms.split('\n').map((s) => s.trim()).filter(Boolean), examinationFindings: form.examinationFindings || null, diagnoses: form.diagnoses.split('\n').map((name) => name.trim()).filter(Boolean).map((name) => ({ name })), treatmentPlan: form.treatmentPlan || null, doctorObservations: form.doctorObservations || null, followUpDate: form.followUpDate || null, followUpRecommendations: form.followUpRecommendations || null, shareWithPatient: form.shareWithPatient });
+function clinicToday(timeZone = 'UTC') {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+const fullName = (patient) => `${patient?.firstName || ''} ${patient?.lastName || ''}`.trim() || 'Patient';
+const vitalSummary = (vital) => [
+  vital?.systolicBloodPressure != null || vital?.diastolicBloodPressure != null ? `BP ${vital.systolicBloodPressure ?? '—'}/${vital.diastolicBloodPressure ?? '—'}` : null,
+  vital?.heartRate != null ? `Pulse ${vital.heartRate}` : null,
+  vital?.temperatureCelsius != null ? `${vital.temperatureCelsius}°C` : null,
+  vital?.oxygenSaturation != null ? `SpO₂ ${vital.oxygenSaturation}%` : null,
+  vital?.bloodGlucose != null ? `Glucose ${vital.bloodGlucose}` : null,
+  vital?.bmi != null ? `BMI ${vital.bmi}` : null,
+].filter(Boolean).join(' · ');
 
 export default function DoctorWorkspace() {
-  const { auth } = useAuth(); const { can } = usePermissions();
-  const [appointments, setAppointments] = useState([]); const [queue, setQueue] = useState([]); const [consultations, setConsultations] = useState([]);
-  const [labOrders, setLabOrders] = useState([]); const [labTests, setLabTests] = useState([]); const [selectedLabTests, setSelectedLabTests] = useState([]); const [labPriority, setLabPriority] = useState('routine'); const [labNotes, setLabNotes] = useState('');
-  const [active, setActive] = useState(null); const [form, setForm] = useState(emptyForm()); const [history, setHistory] = useState(null);
-  const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const { auth } = useAuth();
+  const { can } = usePermissions();
+  const [data, setData] = useState({ appointments: [], queue: [], consultations: [], drafts: 0, finalized: 0, labOrders: [] });
+  const [errors, setErrors] = useState({}); const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const [a, q, c, l, t] = await Promise.all([
-        can('appointments.view') ? clinicService.appointments({ date: today() }) : Promise.resolve({ data: [] }),
-        can('queue.view') ? clinicService.queue({ date: today() }) : Promise.resolve({ data: [] }),
-        clinicService.consultations({ page: 1, limit: 100 }),
-        can('lab.orders.view') ? clinicService.labOrders() : Promise.resolve({ data: [] }),
-        can('lab.catalogue.view') ? clinicService.labCatalogue() : Promise.resolve({ data: [] }),
-      ]);
-      setAppointments(a.data || []); setQueue(q.data || []); setConsultations(c.data?.items || []); setLabOrders(l.data || []); setLabTests(t.data || []);
-    } catch (e) { setError(errorMessage(e)); }
-    finally { setLoading(false); }
-  }, [can]);
+    setLoading(true);
+    const date = clinicToday(auth?.activeClinic?.timeZone || 'UTC');
+    const tasks = [
+      ['appointments', can('appointments.view') ? clinicService.appointments({ date }) : null],
+      ['queue', can('queue.view') ? clinicService.queue({ date }) : null],
+      ['consultations', can('consultations.view') ? clinicService.consultations({ page: 1, limit: 100, date }) : null],
+      ['drafts', can('consultations.view') ? clinicService.consultations({ page: 1, limit: 1, status: 'draft', date }) : null],
+      ['finalized', can('consultations.view') ? clinicService.consultations({ page: 1, limit: 1, status: 'finalized', date }) : null],
+      ['labOrders', can('lab.orders.view') ? clinicService.labOrders() : null],
+    ];
+    const settled = await Promise.allSettled(tasks.map(([, promise]) => promise || Promise.resolve(null)));
+    const next = { appointments: [], queue: [], consultations: [], drafts: 0, finalized: 0, labOrders: [] }; const failed = {};
+    settled.forEach((result, index) => {
+      const [key, promise] = tasks[index]; if (!promise) return;
+      if (result.status === 'rejected') { failed[key] = errorMessage(result.reason); return; }
+      const value = result.value?.data;
+      if (key === 'appointments' || key === 'queue' || key === 'labOrders') next[key] = Array.isArray(value) ? value : [];
+      if (key === 'consultations') next.consultations = value?.items || [];
+      if (key === 'drafts' || key === 'finalized') next[key] = value?.total || 0;
+    });
+    setData(next); setErrors(failed); setLoading(false);
+  }, [auth?.activeClinic?.timeZone, can]);
   useEffect(() => { load(); }, [load]);
-  const consultationByAppointment = useMemo(() => new Map(consultations.map((c) => [c.appointmentId, c])), [consultations]);
-  const queueByAppointment = useMemo(() => new Map(queue.map((item) => [item.appointmentId, item])), [queue]);
-  const startConsultation = async (appointment) => {
-    setSaving(true); setError(''); setNotice('');
-    try {
-      const result = await clinicService.createConsultation({ appointmentId: appointment.id, branchId: appointment.branchId, templateKey: 'general_medicine', templateVersion: 1, templateData: {} });
-      const row = result.data.consultation; setActive({ ...row, patient: appointment.patient, appointment: { id: appointment.id, appointmentDate: appointment.appointmentDate, startTime: appointment.startTime } }); setForm(toForm(row)); setHistory(null); await load();
-    } catch (e) { setError(errorMessage(e)); }
-    finally { setSaving(false); }
-  };
-  const openConsultation = async (row) => {
-    setActive(row); setForm(toForm(row)); setHistory(null); setError(''); setNotice('');
-    if (can('medical_records.history.view')) {
-      try { const result = await clinicService.patientMedicalHistory(row.patientId); setHistory(result.data); }
-      catch (e) { setError(errorMessage(e)); }
-    }
-  };
-  const saveDraft = async () => {
-    if (!active || active.status !== 'draft') return;
-    setSaving(true); setError(''); setNotice('');
-    try { const result = await clinicService.updateConsultation(active.id, toPayload(form)); const updated = { ...active, ...result.data.consultation }; setActive(updated); setForm(toForm(updated)); setNotice('Consultation draft saved.'); await load(); }
-    catch (e) { setError(errorMessage(e)); }
-    finally { setSaving(false); }
-  };
-  const finalize = async () => {
-    if (!active || active.status !== 'draft') return;
-    setSaving(true); setError(''); setNotice('');
-    try {
-      const saved = await clinicService.updateConsultation(active.id, toPayload(form));
-      const result = await clinicService.finalizeConsultation(saved.data.consultation.id);
-      const finalized = { ...active, ...result.data.consultation }; setActive(finalized); setForm(toForm(finalized)); setNotice('Consultation finalized. The clinical note is now read-only.'); await load();
-    } catch (e) { setError(errorMessage(e)); }
-    finally { setSaving(false); }
-  };
-  const createLabOrder = async () => {
-    if (!active || !selectedLabTests.length) return;
-    setSaving(true); setError(''); setNotice('');
-    try { await clinicService.createLabOrder({ consultationId: active.id, branchId: active.branchId, testIds: selectedLabTests.map(Number), priority: labPriority, notes: labNotes || undefined }); setSelectedLabTests([]); setLabNotes(''); setNotice('Laboratory order placed and sent to the clinic laboratory queue.'); await load(); }
-    catch (e) { setError(errorMessage(e)); }
-    finally { setSaving(false); }
-  };
-  const pending = appointments.filter((a) => a.status === 'checked_in' && queueByAppointment.get(a.id)?.status === 'in_consultation' && !consultationByAppointment.has(a.id));
-  const drafts = consultations.filter((c) => c.status === 'draft'); const finalized = consultations.filter((c) => c.status === 'finalized'); const pendingLabOrders = labOrders.filter((order) => !['completed','cancelled'].includes(order.status));
-  const readOnly = active?.status === 'finalized' || !can('consultations.update');
-  const field = (key, label, { textarea = false, rows = 3, type = 'text', placeholder = '' } = {}) => <label className="block text-sm font-medium text-slate-700">{label}{textarea ? <textarea className="field mt-1 min-h-24" rows={rows} disabled={readOnly} value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })}/> : <input className="field mt-1" type={type} disabled={readOnly} value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })}/>}</label>;
-  const patientName = (row) => `${row.patient?.firstName || ''} ${row.patient?.lastName || ''}`.trim() || 'Patient';
-  const selectRow = (row) => <button type="button" key={row.id} onClick={() => openConsultation(row)} className={`w-full rounded-xl border p-3 text-left transition ${active?.id === row.id ? 'border-primary-300 bg-primary-50' : 'border-slate-200 hover:bg-slate-50'}`}><span className="flex items-center justify-between gap-2"><span className="font-medium text-slate-900">{patientName(row)}</span><span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs capitalize text-slate-600">{row.status}</span></span><span className="mt-1 block text-xs text-slate-500">{row.patient?.patientNumber} · {row.appointment?.appointmentDate} · {row.speciality || 'Consultation'}</span></button>;
 
-  return <div className="space-y-5">
-    <header className="card flex flex-wrap items-center justify-between gap-4 p-5"><div><p className="text-sm font-medium text-primary-700">{auth?.activeClinic?.name || 'Clinic'}</p><h1 className="mt-1 text-2xl font-semibold text-slate-900">Doctor workspace</h1><p className="mt-1 text-sm text-slate-500">Review today's assigned visits and document patient encounters.</p></div><Button variant="secondary" icon={RefreshCw} disabled={loading} onClick={load}>Refresh</Button></header>
-    <ErrorMessage>{error}</ErrorMessage><SuccessMessage>{notice}</SuccessMessage>
-    {loading && !appointments.length && !consultations.length ? <LoadingSpinner/> : <>
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><article className="card p-4"><CalendarDays className="h-5 w-5 text-primary-700"/><p className="mt-2 text-sm text-slate-500">Today's visits</p><p className="text-2xl font-semibold">{appointments.length}</p></article><article className="card p-4"><ClipboardList className="h-5 w-5 text-amber-600"/><p className="mt-2 text-sm text-slate-500">Ready for consultation</p><p className="text-2xl font-semibold">{pending.length}</p></article><article className="card p-4"><Stethoscope className="h-5 w-5 text-emerald-700"/><p className="mt-2 text-sm text-slate-500">Draft notes</p><p className="text-2xl font-semibold">{drafts.length}</p></article>{can('lab.orders.view') && <article className="card p-4"><Activity className="h-5 w-5 text-blue-700"/><p className="mt-2 text-sm text-slate-500">Open lab orders</p><p className="text-2xl font-semibold">{pendingLabOrders.length}</p></article>}</section>
-      <section className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
-        <aside className="card space-y-5 p-4"><div><h2 className="font-semibold text-slate-900">Ready to see</h2><p className="mt-1 text-xs text-slate-500">Patients checked in and moved into your consultation queue.</p><div className="mt-3 space-y-2">{pending.length ? pending.map((a) => <article key={a.id} className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3"><p className="font-medium">{patientName(a)}</p><p className="mt-1 text-xs text-slate-600">{a.patient?.patientNumber} · {a.startTime?.slice(0,5)} · {a.branch?.name}</p>{can('consultations.create') && <Button className="mt-3 w-full" size="sm" icon={FilePlus2} loading={saving} onClick={() => startConsultation(a)}>Start consultation</Button>}</article>) : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">No patients are currently waiting in your consultation queue.</p>}</div></div>
-          <div><h2 className="font-semibold text-slate-900">Draft consultations</h2><div className="mt-3 space-y-2">{drafts.length ? drafts.map(selectRow) : <p className="text-sm text-slate-500">No saved drafts.</p>}</div></div>
-          <div><h2 className="font-semibold text-slate-900">Recent finalized notes</h2><div className="mt-3 max-h-72 space-y-2 overflow-y-auto">{finalized.slice(0,30).map(selectRow)}{!finalized.length && <p className="text-sm text-slate-500">No finalized notes yet.</p>}</div></div>
-        </aside>
-        <main className="card min-w-0 p-5">
-          {!active ? <div className="grid min-h-72 place-items-center text-center"><div><Stethoscope className="mx-auto h-10 w-10 text-primary-600"/><h2 className="mt-3 text-lg font-semibold">Select or start a consultation</h2><p className="mt-1 max-w-md text-sm text-slate-500">A consultation can be started after the patient has checked in and reception has moved them into the doctor queue.</p></div></div> : <div className="space-y-5"><header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-semibold uppercase tracking-wide text-primary-700">{readOnly ? 'Finalized consultation' : 'Clinical encounter'}</p><h2 className="mt-1 text-xl font-semibold">{patientName(active)} · {active.patient?.patientNumber || ''}</h2><p className="mt-1 text-sm text-slate-500">{active.appointment?.appointmentDate || ''} · {active.appointment?.startTime?.slice(0,5) || ''} · {active.speciality || 'Consultation'}</p></div>{!readOnly && <div className="flex gap-2"><Button type="button" variant="secondary" icon={Save} disabled={saving || !can('consultations.update')} loading={saving} onClick={saveDraft}>Save draft</Button>{can('consultations.finalize') && <Button type="button" disabled={saving} loading={saving} onClick={finalize}>Finalize</Button>}</div>}</header>
-            {field('speciality','Speciality',{placeholder:'e.g. General medicine'})}
-            {field('chiefComplaints','Chief complaints',{textarea:true,rows:3})}
-            <div className="grid gap-4 md:grid-cols-2">{field('symptoms','Symptoms',{textarea:true,placeholder:'One symptom per line'})}{field('examinationFindings','Examination findings',{textarea:true})}</div>
-            {field('diagnoses','Diagnoses',{textarea:true,placeholder:'One diagnosis per line'})}
-            {field('treatmentPlan','Treatment plan',{textarea:true,rows:4})}
-            <div className="grid gap-4 md:grid-cols-2">{field('doctorObservations','Doctor observations',{textarea:true})}{field('followUpRecommendations','Follow-up recommendations',{textarea:true})}</div>
-            <div className="flex flex-wrap items-center gap-4"><label className="text-sm font-medium text-slate-700">Follow-up date<input className="field mt-1" type="date" disabled={readOnly} value={form.followUpDate} onChange={(e) => setForm({ ...form, followUpDate:e.target.value })}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.shareWithPatient} disabled={readOnly} onChange={(e) => setForm({ ...form, shareWithPatient:e.target.checked })}/> Share finalized summary with patient portal</label></div>
-            {can('lab.orders.create') && can('lab.catalogue.view') && active.status === 'draft' && <section className="rounded-xl border border-blue-200 bg-blue-50/50 p-4"><div className="flex items-center gap-2"><Activity className="h-4 w-4 text-blue-700"/><h3 className="font-semibold text-slate-900">Order laboratory tests</h3></div><p className="mt-1 text-xs text-slate-600">Orders are linked to this patient, branch, and consultation.</p><div className="mt-3 grid gap-3 md:grid-cols-2"><label className="text-sm font-medium">Tests<select multiple className="field mt-1 min-h-28" value={selectedLabTests} disabled={saving} onChange={(e) => setSelectedLabTests(Array.from(e.target.selectedOptions, (option) => option.value))}>{labTests.filter((test) => test.status === 'active').map((test) => <option key={test.id} value={test.id}>{test.name}{test.category ? ` · ${test.category}` : ''}</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Use Ctrl or Command to select multiple tests.</span></label><div className="space-y-3"><label className="block text-sm font-medium">Priority<select className="field mt-1" value={labPriority} disabled={saving} onChange={(e) => setLabPriority(e.target.value)}><option value="routine">Routine</option><option value="urgent">Urgent</option><option value="stat">STAT</option></select></label><label className="block text-sm font-medium">Clinical note<textarea className="field mt-1" rows={3} maxLength={2000} disabled={saving} value={labNotes} onChange={(e) => setLabNotes(e.target.value)}/></label><Button type="button" size="sm" loading={saving} disabled={!selectedLabTests.length} onClick={createLabOrder}>Place lab order</Button></div></div></section>}
-            {active?.patientId && labOrders.filter((order) => order.patientId === active.patientId).length > 0 && <section className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold">Patient laboratory orders</h3><div className="mt-2 space-y-2">{labOrders.filter((order) => order.patientId === active.patientId).slice(0,5).map((order) => <article key={order.id} className="rounded-lg bg-slate-50 p-3"><p className="text-sm font-medium">{order.items?.map((item) => item.test?.name).filter(Boolean).join(', ') || 'Lab order'}</p><p className="mt-1 text-xs capitalize text-slate-500">{order.status?.replaceAll('_',' ')} · {order.priority} · {new Date(order.createdAt).toLocaleDateString()}</p>{order.items?.filter((item) => item.result?.report?.status === 'finalized').map((item) => <div key={item.id} className="mt-2 border-t border-slate-200 pt-2 text-sm"><span className="font-medium">{item.test?.name}: </span>{item.result?.value || 'See report'} {item.result?.unit || ''}<span className="ml-2 text-xs capitalize text-emerald-700">Report finalized</span></div>)}</article>)}</div></section>}
-            {history && <section className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="flex items-center gap-2"><Activity className="h-4 w-4 text-primary-700"/><h3 className="font-semibold">Patient history</h3></div><div className="mt-3 grid gap-3 sm:grid-cols-2">{[['Allergies',history.patient?.allergies],['Conditions',history.patient?.existingConditions],['Current medications',history.patient?.currentMedications]].map(([label,items]) => <p className="text-sm" key={label}><span className="font-medium">{label}: </span>{items?.length ? items.join(', ') : 'None recorded'}</p>)}</div><h4 className="mt-4 text-sm font-semibold">Previous finalized consultations</h4>{history.consultations?.filter((c) => c.id !== active.id).slice(0,5).map((c) => <article className="mt-2 border-t border-slate-200 pt-2 text-sm" key={c.id}><p className="font-medium">{new Date(c.finalizedAt).toLocaleDateString()} · {c.speciality || 'Consultation'}</p><p className="text-slate-600">{c.diagnoses?.map((d) => d.name).join(', ') || c.chiefComplaints || 'No summary available'}</p></article>)}{!history.consultations?.length && <p className="mt-1 text-sm text-slate-500">No prior finalized encounters.</p>}</section>}
-          </div>}
-        </main>
-      </section>
+  const consultationByAppointment = new Map(data.consultations.map((row) => [row.appointmentId, row]));
+  const queueByAppointment = new Map(data.queue.map((row) => [row.appointmentId, row]));
+  const ready = data.appointments.filter((appointment) => appointment.status === 'checked_in' && queueByAppointment.get(appointment.id)?.status === 'ready_for_doctor' && !consultationByAppointment.has(appointment.id));
+  const inProgress = data.queue.filter((row) => row.status === 'in_consultation').length;
+  const pendingOrders = data.labOrders.filter((order) => !['completed', 'cancelled'].includes(order.status));
+  const metrics = [
+    ['Today’s appointments', 'appointments', data.appointments.length, CalendarDays],
+    ['Waiting for consultation', 'queue', ready.length, ClipboardList],
+    ['In-progress consultations', 'queue', inProgress, Stethoscope],
+    ['Draft consultations', 'drafts', data.drafts, Stethoscope],
+    ['Completed consultations', 'finalized', data.finalized, Activity],
+    ['Pending lab results', 'labOrders', pendingOrders.length, Activity],
+  ];
+  const patientVisits = data.appointments.map((appointment) => ({ ...appointment, queueEntry: queueByAppointment.get(appointment.id), consultation: consultationByAppointment.get(appointment.id) }));
+  const recentCompleted = data.consultations.filter((row) => row.status === 'finalized').slice(0, 6);
+
+  return <main className="space-y-5">
+    <header className="card flex flex-wrap items-center justify-between gap-4 p-5"><div><p className="text-sm font-medium text-primary-700">{auth?.activeClinic?.name || 'Clinic'}</p><h1 className="mt-1 text-2xl font-semibold text-slate-900">Doctor Dashboard</h1><p className="mt-1 text-sm text-slate-500">Your appointments and clinical activity for {clinicToday(auth?.activeClinic?.timeZone || 'UTC')}.</p></div><Button variant="secondary" icon={RefreshCw} disabled={loading} onClick={load}>Refresh</Button></header>
+    {Object.entries(errors).map(([key, message]) => <ErrorMessage key={key}>{key}: {message}. Use Refresh to retry.</ErrorMessage>)}
+    {loading && !data.appointments.length ? <LoadingSpinner /> : <>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{metrics.map(([label, source, value, Icon]) => <article className="card p-4" key={label}><Icon className="h-5 w-5 text-primary-700"/><p className="mt-2 text-sm text-slate-500">{label}</p><p className="text-2xl font-semibold">{!can(source === 'queue' ? 'queue.view' : source === 'drafts' || source === 'finalized' ? 'consultations.view' : source === 'labOrders' ? 'lab.orders.view' : 'appointments.view') || errors[source] ? 'Unavailable' : value}</p></article>)}</section>
+      <section className="card overflow-hidden"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4"><div><h2 className="font-semibold">Today’s appointments</h2><p className="mt-1 text-sm text-slate-500">Appointments assigned to you in branches you can access.</p></div><Link className="text-sm font-medium text-primary-700" to="/clinic/consultations">Consultation workspace</Link></header>{errors.appointments ? <p className="p-5 text-sm text-amber-700">Appointments could not be loaded. Refresh to retry.</p> : patientVisits.length ? <div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{['Time','Patient','Patient ID','Type','Chief complaint','Status','Vitals','Action'].map((label) => <th className="px-4 py-3" key={label}>{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{patientVisits.map((visit) => { const vital = visit.vitals?.[0]; return <tr key={visit.id}><td className="px-4 py-3">{visit.startTime?.slice(0,5)}</td><td className="px-4 py-3 font-medium">{fullName(visit.patient)}</td><td className="px-4 py-3">{visit.patient?.patientNumber || '—'}</td><td className="px-4 py-3 capitalize">{String(visit.appointmentType || 'new_consultation').replaceAll('_',' ')}</td><td className="px-4 py-3">{visit.reason || visit.consultation?.chiefComplaints || '—'}</td><td className="px-4 py-3 capitalize">{visit.consultation?.status || visit.queueEntry?.status?.replaceAll('_',' ') || visit.status}</td><td className="px-4 py-3"><p>{vitalSummary(vital) || 'No vitals'}</p>{vital && <p className="mt-1 text-xs text-slate-500">{new Date(vital.recordedAt).toLocaleString()} · {vital.recorder?.name || 'Staff'}</p>}</td><td className="px-4 py-3"><Link className="font-medium text-primary-700" to={`/clinic/consultations?appointmentId=${visit.id}`}>{visit.consultation ? 'Continue / view' : visit.status === 'checked_in' ? 'Start consultation' : 'View'}</Link></td></tr>; })}</tbody></table></div> : <p className="p-8 text-center text-sm text-slate-500">No appointments scheduled for today.</p>}</section>
+      {patientVisits.some((visit) => visit.triageRecord) && <section className="card p-5"><h2 className="font-semibold">Nurse triage handoff</h2><div className="mt-3 divide-y divide-slate-100">{patientVisits.filter((visit) => visit.triageRecord).map((visit) => { const triage = visit.triageRecord; return <article className="py-3" key={visit.id}><p className="font-medium">{fullName(visit.patient)} · {visit.patient?.patientNumber} · Appointment #{visit.id}</p><p className="mt-1 text-sm">Chief complaint: {triage.chiefComplaint || 'Not recorded'} · Symptoms: {triage.symptoms || 'Not recorded'}</p><p className="mt-1 text-sm">Allergy status: {triage.allergyStatus === 'no_known_allergies' ? 'No known allergies' : triage.allergyStatus === 'allergies_present' ? triage.allergyDetails || 'Allergies present' : 'Unknown / not recorded'}</p><p className="mt-1 text-xs text-slate-500">Medications: {triage.currentMedications || 'Not recorded'} · Medical history: {triage.medicalHistory || 'Not recorded'} · Surgical history: {triage.surgicalHistory || 'Not recorded'} · Nurse observations: {triage.observations || 'None'} · Nurse: {triage.completedByUser?.name || triage.enteredByUser?.name || 'staff'}{triage.completedAt ? ` at ${new Date(triage.completedAt).toLocaleString()}` : ''}</p></article>; })}</div></section>}
+      <section className="grid gap-5 xl:grid-cols-2"><article className="card p-5"><h2 className="font-semibold">Ready to see</h2>{errors.appointments || errors.queue ? <p className="mt-3 text-sm text-amber-700">Queue availability could not be confirmed. Refresh to retry.</p> : ready.length ? <ul className="mt-3 divide-y divide-slate-100">{ready.map((appointment) => <li className="flex flex-wrap items-center justify-between gap-3 py-3" key={appointment.id}><div><p className="font-medium">{fullName(appointment.patient)}</p><p className="text-xs text-slate-500">{appointment.patient?.patientNumber} · {appointment.startTime?.slice(0,5)} · {appointment.branch?.name}</p></div><Link className="text-sm font-medium text-primary-700" to={`/clinic/consultations?appointmentId=${appointment.id}`}>Start consultation</Link></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">No checked-in patients are ready for consultation.</p>}</article>
+        <article className="card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">Pending lab results</h2><Link className="text-sm text-primary-700" to="/doctor/lab-records">View orders &amp; results</Link></div>{errors.labOrders ? <p className="mt-3 text-sm text-amber-700">Laboratory orders unavailable. Refresh to retry.</p> : pendingOrders.length ? <ul className="mt-3 divide-y divide-slate-100">{pendingOrders.slice(0,6).map((order) => <li className="py-3" key={order.id}><p className="font-medium">{fullName(order.patient)}</p><p className="text-xs text-slate-500">{order.items?.map((item) => item.test?.name).filter(Boolean).join(', ') || 'Lab test'} · {new Date(order.createdAt).toLocaleDateString()} · {order.status.replaceAll('_',' ')}</p></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">No pending laboratory work.</p>}</article></section>
+      <section className="card p-5"><h2 className="font-semibold">Recent completed consultations</h2>{errors.consultations ? <p className="mt-3 text-sm text-amber-700">Consultation history unavailable. Refresh to retry.</p> : recentCompleted.length ? <ul className="mt-3 divide-y divide-slate-100">{recentCompleted.map((row) => <li className="flex justify-between gap-3 py-3" key={row.id}><span>{fullName(row.patient)} · {row.patient?.patientNumber}</span><Link className="text-primary-700" to={`/clinic/consultations?consultationId=${row.id}`}>View</Link></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">No completed consultations for today.</p>}</section>
     </>}
-  </div>;
+  </main>;
 }

@@ -73,24 +73,28 @@ export default function PatientRegistration() {
   };
 
   const resend = async () => {
-    setError(''); setInfo('');
+    setError(''); setInfo(''); setLoading(true);
     try {
       const res = await authService.sendOtp(verification.identifier, 'registration');
       setVerification((old) => ({ ...old, delivered: res.data.delivered, deliveryMode: res.data.deliveryMode, deliveryMessage: res.data.deliveryMessage }));
       setCooldown(res.data.resendAfterSeconds || 60);
-      setInfo(res.data.deliveryMessage || 'A new verification code was sent to your phone.');
+      setInfo(res.data.deliveryMessage || (res.data.delivered === false ? 'The code could not be delivered. Please check the SMS configuration.' : 'A new verification code was sent to your phone.'));
     } catch (err) {
       const wait = retryAfter(err);
       if (wait) setCooldown(wait);
       setError(errorMessage(err));
-    }
+    } finally { setLoading(false); }
   };
+
+  const maskedMobile = verification?.identifier
+    ? `${verification.identifier.slice(0, 3)}${'*'.repeat(Math.max(verification.identifier.length - 5, 3))}${verification.identifier.slice(-2)}`
+    : '';
 
   return (
     <AuthLayout
       wide
       title={verification ? 'Verify your number' : 'Create your patient account'}
-      subtitle={verification ? `Enter the 6-digit code sent to ${verification.identifier}.` : 'Book appointments and view your information securely.'}
+      subtitle={verification ? `Enter the 6-digit code sent to ${maskedMobile}.` : 'Book appointments and view your information securely.'}
       footer={<>Already have an account? <Link to="/patient/login" className="font-medium text-primary-700 hover:underline">Log in</Link></>}
     >
       <ErrorMessage className="mb-4">{error}</ErrorMessage>
@@ -107,11 +111,14 @@ export default function PatientRegistration() {
         </form>
       ) : (
         <div className="space-y-5">
-          {verification?.delivered === false && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{info}</div>}
-          {verified ? <SuccessMessage>Verified — creating your account…</SuccessMessage> : verification?.delivered !== false && <SuccessMessage>{info}</SuccessMessage>}
+          {verification?.deliveryMode === 'console'
+            ? <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">{verification.deliveryMessage || info}</div>
+            : verification?.delivered === false
+              ? <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{info}</div>
+              : verified ? <SuccessMessage>Verified — creating your account…</SuccessMessage> : <SuccessMessage>{info}</SuccessMessage>}
           <OTPInput value={otp} onChange={setOtp} onComplete={verify} disabled={loading || verified} error={Boolean(error)} />
           <div className="text-center text-sm text-slate-600">
-            <button type="button" onClick={resend} disabled={cooldown > 0} className="font-medium text-primary-700 hover:underline disabled:text-slate-400 disabled:no-underline">
+            <button type="button" onClick={resend} disabled={cooldown > 0 || loading} className="font-medium text-primary-700 hover:underline disabled:text-slate-400 disabled:no-underline">
               {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
             </button>
             {' · '}

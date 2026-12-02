@@ -4,6 +4,31 @@ const { Op } = require('sequelize');
 const { Clinic, Branch, ClinicWorkingHour, ClinicHoliday, ClinicMembership, Role, User, DoctorProfile, DoctorBranchSetting, ClinicServiceItem, MediaAsset } = require('../models');
 const { notFound } = require('../utils/errors');
 
+// Normalize common display variants before exposing public care areas. Doctor
+// profiles currently store speciality names (rather than category IDs), so
+// compare their normalized labels consistently and remove duplicates.
+function normalizeSpeciality(value) {
+  const label = String(value || '').trim().replace(/\s+/g, ' ');
+  if (!label) return '';
+  const key = label.toLocaleLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const aliases = {
+    'dermatlology': 'Dermatology',
+    'dermatology': 'Dermatology',
+    'dentist': 'Dentistry',
+    'dentistry': 'Dentistry',
+  };
+  return aliases[key] || label.replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase());
+}
+
+function uniqueSpecialities(values) {
+  const byKey = new Map();
+  for (const value of values) {
+    const label = normalizeSpeciality(value);
+    if (label && !byKey.has(label.toLocaleLowerCase())) byKey.set(label.toLocaleLowerCase(), label);
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}
+
 async function getBySlug(slug, { allowUnpublished = false } = {}) {
   const where = { slug, status: 'active' };
   if (!allowUnpublished) where.websitePublished = true;
@@ -21,8 +46,8 @@ async function getBySlug(slug, { allowUnpublished = false } = {}) {
   const doctorBranches = doctorIds.length ? await DoctorBranchSetting.findAll({ where: { membershipId: { [Op.in]: doctorIds }, clinicId: clinic.id }, attributes: ['membershipId', 'consultationFee'], include: [{ model: Branch, as: 'branch', where: { status: 'active' }, attributes: ['id', 'name'] }] }) : [];
   return {
     clinic: clinic.toJSON(), branches: branches.map((branch) => ({ ...branch.toJSON(), image: assets.find((a) => a.purpose === 'branch' && a.relatedEntityId === branch.id)?.secureUrl || null })), workingHours: hours, holidays,
-    specialities: [...new Set([clinic.speciality, ...(clinic.additionalSpecialities || []), ...profiles.flatMap((p) => p.specialities || [])].filter(Boolean))],
-    doctors: profiles.filter((p) => p.membership?.user).map((p) => ({ membershipId: p.membershipId, name: p.membership.user.name, qualifications: p.qualifications, specialities: p.specialities || [], experienceYears: p.experienceYears, biography: p.biography, image: assets.find((a) => a.purpose === 'doctor' && a.relatedEntityId === p.membershipId)?.secureUrl || null, branches: doctorBranches.filter((b) => b.membershipId === p.membershipId && b.branch).map((b) => ({ ...b.branch.toJSON(), consultationFee: b.consultationFee })) })),
+    specialities: uniqueSpecialities([clinic.speciality, ...(clinic.additionalSpecialities || []), ...profiles.flatMap((p) => p.specialities || [])]),
+    doctors: profiles.filter((p) => p.membership?.user).map((p) => ({ membershipId: p.membershipId, name: p.membership.user.name, qualifications: p.qualifications, specialities: uniqueSpecialities(p.specialities || []), experienceYears: p.experienceYears, biography: p.biography, image: assets.find((a) => a.purpose === 'doctor' && a.relatedEntityId === p.membershipId)?.secureUrl || null, branches: doctorBranches.filter((b) => b.membershipId === p.membershipId && b.branch).map((b) => ({ ...b.branch.toJSON(), consultationFee: b.consultationFee })) })),
     services: services.map((service) => ({ ...service.toJSON(), image: assets.find((a) => a.purpose === 'service' && a.relatedEntityId === service.id)?.secureUrl || null })), assets: assets.map((a) => ({ id: a.id, purpose: a.purpose, relatedEntityId: a.relatedEntityId, url: a.secureUrl, width: a.width, height: a.height, mimeType: a.mimeType, resourceType: a.resourceType })),
   };
 }
@@ -69,4 +94,4 @@ async function discover({ query = '', city = '', speciality = '' } = {}) {
   return { clinics: clinicCards, doctors: doctorCards, specialities: [...new Set(matches.flatMap((site) => site.specialities))].sort((a, b) => a.localeCompare(b)) };
 }
 
-module.exports = { getBySlug, getPreview, discover };
+module.exports = { getBySlug, getPreview, discover, normalizeSpeciality, uniqueSpecialities };

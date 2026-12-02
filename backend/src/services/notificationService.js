@@ -13,19 +13,17 @@ const PURPOSE_TEXT = {
   mobile_verification: 'verify your mobile number',
 };
 
-/** Delivers an OTP over email or SMS depending on the identifier. Failures never bubble to the caller. */
+/** Delivers an OTP over email or SMS depending on the identifier. SMS provider errors are surfaced safely. */
 async function sendOtp({ identifier, purpose, otp }) {
   const action = PURPOSE_TEXT[purpose] || 'continue';
   const minutes = env.otp.expiryMinutes;
   const message = `Your verification code to ${action} is ${otp}. It expires in ${minutes} minutes. Do not share it with anyone.`;
+  if (!isEmail(identifier)) return sendSms({ to: identifier, message });
   try {
-    if (isEmail(identifier)) {
       return await sendEmail({ to: identifier, subject: 'Your verification code', text: message });
-    }
-    return await sendSms({ to: identifier, message });
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[notification] OTP delivery failed:', err.message);
+    console.error('[notification] Email OTP delivery failed');
     return { delivered: false, mode: 'unavailable' };
   }
 }

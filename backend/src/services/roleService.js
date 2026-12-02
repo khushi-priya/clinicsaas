@@ -36,7 +36,7 @@ function assertCustom(role) {
 /** Actors may only manage roles whose permissions they fully hold themselves. */
 async function assertWithinAuthority(ctx, role) {
   const perms = await permissionService.permissionsOfRole(role.id);
-  if (!permissionService.canDelegateAll(ctx.permissions, perms)) {
+  if (!permissionService.canDelegateForActor(ctx, perms)) {
     throw forbidden('This role grants permissions above your own authority', { code: 'ROLE_ABOVE_AUTHORITY' });
   }
   return perms;
@@ -91,7 +91,7 @@ async function getPermissionCatalog(ctx) {
   const byModule = {};
   catalog.forEach((p) => {
     byModule[p.module] = byModule[p.module] || [];
-    byModule[p.module].push({ id: p.id, slug: p.slug, name: p.name, module: p.module, grantable: ctx.permissions.has(p.slug) });
+    byModule[p.module].push({ id: p.id, slug: p.slug, name: p.name, module: p.module, grantable: permissionService.canGrant(ctx, p.slug) });
   });
   return Object.entries(byModule).map(([module, permissions]) => ({ module, permissions }));
 }
@@ -106,7 +106,7 @@ async function writePermissions(role, permissionRows, transaction) {
 async function createRole(req, ctx, actor, { name, description, permissions }) {
   const slug = await assertNameFree(ctx.clinicId, name);
   const permissionRows = await permissionService.resolveRequestedPermissions(permissions);
-  permissionService.assertCanDelegate(ctx.permissions, permissionRows.map((p) => p.slug));
+  permissionService.assertCanDelegateForActor(ctx, permissionRows.map((p) => p.slug));
 
   const role = await sequelize.transaction(async (transaction) => {
     // clinicId always comes from the authenticated tenant - never from the request.
@@ -144,7 +144,7 @@ async function setPermissions(req, ctx, actor, roleId, requested) {
   assertCustom(role);
   const before = await assertWithinAuthority(ctx, role);
   const permissionRows = await permissionService.resolveRequestedPermissions(requested);
-  permissionService.assertCanDelegate(ctx.permissions, permissionRows.map((p) => p.slug));
+  permissionService.assertCanDelegateForActor(ctx, permissionRows.map((p) => p.slug));
 
   await sequelize.transaction(async (transaction) => {
     await writePermissions(role, permissionRows, transaction);
@@ -207,7 +207,7 @@ async function getAssignableRole(ctx, roleId) {
     throw forbidden('The clinic owner role cannot be assigned to employees', { code: 'ROLE_NOT_ASSIGNABLE' });
   }
   const perms = await permissionService.permissionsOfRole(role.id);
-  permissionService.assertCanDelegate(ctx.permissions, perms);
+  permissionService.assertCanDelegateForActor(ctx, perms);
   return role;
 }
 

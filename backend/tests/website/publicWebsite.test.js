@@ -1,6 +1,7 @@
 'use strict';
 
 const h = require('../helpers');
+const { normalizeSpeciality, uniqueSpecialities } = require('../../src/services/publicWebsiteService');
 
 let alpha; let beta; let alphaOwner; let betaOwner;
 
@@ -13,6 +14,12 @@ beforeAll(async () => {
 });
 
 describe('public clinic website', () => {
+  test('normalizes common care-area spelling variants and removes duplicate labels', () => {
+    expect(normalizeSpeciality(' Dermatlology ')).toBe('Dermatology');
+    expect(normalizeSpeciality('Dentist')).toBe('Dentistry');
+    expect(uniqueSpecialities(['Dermatlology', 'Dermatology', 'Dentist', 'Dentistry'])).toEqual(['Dentistry', 'Dermatology']);
+  });
+
   test('does not expose an unpublished clinic', async () => {
     const response = await h.client().get(`/public/clinics/${alpha.clinic.slug}`);
     expect(response.status).toBe(404);

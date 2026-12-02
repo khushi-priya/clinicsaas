@@ -31,6 +31,12 @@ const PERMISSIONS = [
   ['medical_records.documents.view', 'View patient medical documents', 'medical_records'],
   ['medical_records.documents.upload', 'Upload patient medical documents', 'medical_records'],
   ['medical_records.documents.delete', 'Delete patient medical documents', 'medical_records'],
+  ['medical_records.documents.preview', 'Preview patient medical documents', 'medical_records'],
+  ['medical_records.documents.archive', 'Archive patient medical documents', 'medical_records'],
+  ['medical_records.documents.restore', 'Restore archived patient medical documents', 'medical_records'],
+  ['medical_records.documents.release', 'Release patient documents to the portal', 'medical_records'],
+  ['medical_records.documents.audit.view', 'View patient document audit history', 'medical_records'],
+  ['medical_records.documents.finalize', 'Finalize medical documents', 'medical_records'],
 
   ['prescriptions.view', 'View prescriptions', 'prescriptions'],
   ['prescriptions.create', 'Create prescriptions', 'prescriptions'],
@@ -126,6 +132,27 @@ const PLATFORM_MODULE = 'platform';
 const CLINIC_PERMISSION_SLUGS = PERMISSIONS.filter((p) => p.module !== PLATFORM_MODULE).map((p) => p.slug);
 const PLATFORM_PERMISSION_SLUGS = PERMISSIONS.filter((p) => p.module === PLATFORM_MODULE).map((p) => p.slug);
 
+// The role matrix is a complete module/action grid. Define the missing cells
+// as catalog permissions so every checkbox can be saved and enforced by the
+// normal permission middleware. These are catalog entries only: no role gets
+// them by default.
+const permissionModules = [...new Set(PERMISSIONS.filter((p) => p.module !== PLATFORM_MODULE).map((p) => p.module))];
+const permissionActions = [...new Set(PERMISSIONS.filter((p) => p.module !== PLATFORM_MODULE).map((p) => p.slug.slice(p.module.length + 1)))];
+const knownPermissionSlugs = new Set(PERMISSIONS.map((p) => p.slug));
+const MATRIX_PERMISSION_SLUGS = [];
+for (const module of permissionModules) {
+  for (const action of permissionActions) {
+    const slug = `${module}.${action}`;
+    if (knownPermissionSlugs.has(slug)) continue;
+    const readableAction = action.replace(/[._]/g, ' ');
+    const readableModule = module.replace(/[._]/g, ' ');
+    const name = `Allow ${readableAction} in ${readableModule}`.slice(0, 120);
+    PERMISSIONS.push({ slug, name, module, description: name });
+    MATRIX_PERMISSION_SLUGS.push(slug);
+    knownPermissionSlugs.add(slug);
+  }
+}
+
 const SYSTEM_ROLES = [
   { slug: SYSTEM_ROLE.SUPER_ADMIN, name: 'Super Admin', scope: ROLE_SCOPE.PLATFORM, description: 'SaaS platform administrator' },
   { slug: SYSTEM_ROLE.PATIENT, name: 'Patient', scope: ROLE_SCOPE.PLATFORM, description: 'Patient-facing account identity' },
@@ -144,7 +171,15 @@ const SYSTEM_ROLES = [
 const ROLE_TEMPLATES = {
   [SYSTEM_ROLE.SUPER_ADMIN]: PLATFORM_PERMISSION_SLUGS,
   [SYSTEM_ROLE.PATIENT]: [],
-  [SYSTEM_ROLE.CLINIC_OWNER]: CLINIC_PERMISSION_SLUGS,
+  // Owners receive clinic-wide operations access by default. Clinical changes
+  // remain assigned to clinicians and can be granted explicitly per clinic.
+  [SYSTEM_ROLE.CLINIC_OWNER]: CLINIC_PERMISSION_SLUGS.filter((slug) => ![
+    'consultations.create', 'consultations.update', 'consultations.finalize',
+    'medical_records.view', 'medical_records.create', 'medical_records.update', 'medical_records.history.view',
+    'medical_records.documents.view', 'medical_records.documents.upload', 'medical_records.documents.delete', 'medical_records.documents.preview', 'medical_records.documents.archive', 'medical_records.documents.restore', 'medical_records.documents.release', 'medical_records.documents.audit.view', 'medical_records.documents.finalize',
+    'prescriptions.view', 'prescriptions.create', 'prescriptions.update', 'prescriptions.delete',
+    'vitals.view', 'vitals.create',
+  ].includes(slug)),
   [SYSTEM_ROLE.CLINIC_MANAGER]: [
     'patients.view', 'patients.create', 'patients.update',
     'appointments.view', 'appointments.create', 'appointments.update', 'appointments.cancel',
@@ -160,7 +195,7 @@ const ROLE_TEMPLATES = {
     'patients.view', 'patients.update',
     'appointments.view', 'appointments.update',
     'consultations.view', 'consultations.create', 'consultations.update', 'consultations.finalize',
-    'medical_records.view', 'medical_records.history.view', 'vitals.view',
+    'medical_records.view', 'medical_records.history.view', 'medical_records.documents.view', 'medical_records.documents.preview', 'vitals.view',
     'prescriptions.view', 'prescriptions.create',
     'reports.view', 'lab.view', 'lab.orders.create', 'lab.orders.view', 'lab.catalogue.view', 'lab.reports.view', 'pharmacy.view',
     'queue.view', 'consultations.update', 'doctor_schedule.view',
@@ -171,7 +206,7 @@ const ROLE_TEMPLATES = {
     'queue.view', 'queue.update',
     'billing.view',
   ],
-  [SYSTEM_ROLE.NURSE]: ['patients.view', 'appointments.view', 'queue.view', 'queue.update', 'medical_records.history.view', 'vitals.view', 'vitals.create'],
+  [SYSTEM_ROLE.NURSE]: ['patients.view', 'appointments.view', 'queue.view', 'queue.update', 'medical_records.history.view', 'medical_records.documents.view', 'medical_records.documents.preview', 'vitals.view', 'vitals.create'],
   [SYSTEM_ROLE.PHARMACIST]: ['patients.view', 'prescriptions.view', 'pharmacy.view', 'pharmacy.manage', 'inventory.view', 'inventory.create', 'inventory.update', 'dispensing.create', 'dispensing.update'],
   [SYSTEM_ROLE.LAB_TECHNICIAN]: ['lab.view', 'lab.orders.view', 'lab.orders.update', 'lab.catalogue.view', 'lab.samples.view', 'lab.samples.collect', 'lab.samples.update', 'lab.processing.update', 'lab.results.view', 'lab.results.create', 'lab.results.update', 'lab.reports.view', 'lab.reports.create', 'lab.reports.update', 'lab.reports.submit'],
   [SYSTEM_ROLE.ACCOUNTANT]: [
@@ -188,4 +223,5 @@ module.exports = {
   PLATFORM_MODULE,
   CLINIC_PERMISSION_SLUGS,
   PLATFORM_PERMISSION_SLUGS,
+  MATRIX_PERMISSION_SLUGS,
 };

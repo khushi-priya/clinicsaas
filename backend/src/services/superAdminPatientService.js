@@ -15,7 +15,10 @@ async function list({ page = 1, limit = 20, search, status } = {}) {
   limit = Math.min(100, Math.max(1, Number(limit) || 20));
   const where = {};
   if (status && status !== 'all') where.status = status;
-  if (search) where[Op.or] = [{ name: { [Op.like]: `%${search}%` } }, { email: { [Op.like]: `%${search}%` } }, { mobile: { [Op.like]: `%${search}%` } }];
+  if (search) {
+    const code = /^CS-P-(\d+)$/i.exec(String(search).trim());
+    where[Op.or] = [{ name: { [Op.like]: `%${search}%` } }, { email: { [Op.like]: `%${search}%` } }, { mobile: { [Op.like]: `%${search}%` } }, ...(code ? [{ id: Number(code[1]) }] : [])];
+  }
   const [total, users] = await Promise.all([
     User.count({ where, include: [{ model: UserPlatformRole, as: 'platformRoles', attributes: [], required: true, include: [patientRole] }], distinct: true }),
     User.findAll({ where, attributes: ['id', 'name', 'email', 'mobile', 'status', 'createdAt', 'lastLoginAt', 'mobileVerifiedAt'], include: [{ model: UserPlatformRole, as: 'platformRoles', attributes: [], required: true, include: [patientRole] }, { model: PatientProfile, as: 'patientProfile', attributes: ['dateOfBirth', 'gender'], required: false }], order: [['createdAt', 'DESC'], ['id', 'DESC']], limit, offset: (page - 1) * limit, subQuery: false }),
@@ -28,11 +31,13 @@ async function details(id) {
   if (!user) throw notFound('Patient not found');
   const role = await UserPlatformRole.findOne({ where: { userId: user.id }, include: [patientRole] });
   if (!role) throw notFound('Patient not found');
-  const [activity, memberships] = await Promise.all([
-    AuditLog.findAll({ where: { userId: user.id }, attributes: ['id', 'action', 'entityType', 'createdAt'], order: [['createdAt', 'DESC']], limit: 20 }),
+  const [activity, memberships, clinicAssociations] = await Promise.all([
+    AuditLog.findAll({ where: { [Op.or]: [{ userId: user.id }, { entityType: 'user', entityId: user.id }] }, attributes: ['id', 'action', 'entityType', 'entityId', 'metadata', 'createdAt'], order: [['createdAt', 'DESC']], limit: 30 }),
     ClinicMembership.findAll({ where: { userId: user.id }, attributes: ['clinicId', 'status'], include: [{ model: Clinic, as: 'clinic', attributes: ['name'] }] }),
+    ClinicPatient.findAll({ where: { userId: user.id }, attributes: ['id', 'clinicId', 'branchId', 'patientNumber', 'createdBy', 'createdAt', 'status'], include: [{ model: Clinic, as: 'clinic', attributes: ['name'] }, { model: Branch, as: 'branch', attributes: ['name'], required: false }] }),
   ]);
-  return { ...user.toJSON(), patientCode: `CS-P-${String(user.id).padStart(8, '0')}`, clinics: memberships.filter((m) => m.clinic).map((m) => ({ name: m.clinic.name, status: m.status })), activity };
+  const associationActivity = clinicAssociations.length ? await AuditLog.findAll({ where: { entityType: 'patient', entityId: { [Op.in]: clinicAssociations.map((row) => row.id) } }, attributes: ['id', 'action', 'entityType', 'entityId', 'metadata', 'createdAt'], order: [['createdAt', 'DESC']], limit: 30 }) : [];
+  return { ...user.toJSON(), patientCode: `CS-P-${String(user.id).padStart(8, '0')}`, clinics: memberships.filter((m) => m.clinic).map((m) => ({ name: m.clinic.name, status: m.status })), clinicAssociations, activity: [...activity, ...associationActivity].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)) };
 }
 
 async function update(id, input, req) {
@@ -85,33 +90,20 @@ async function listClinicRegistrations({ page = 1, limit = 20, search, status } 
 }
 
 async function registerClinicPatient(input, req) {
-  await platformSubscriptions.ensureClinicLimit(Number(input.clinicId), 'maxPatients');
   const clinicId = Number(input.clinicId); const branchId = Number(input.branchId);
   const fullName = input.fullName.trim().replace(/\s+/g, ' ');
   const [firstName, ...last] = fullName.split(' '); const lastName = last.join(' ');
   if (!lastName) throw badRequest('Enter the patient’s first and last name', { code: 'VALIDATION_ERROR', errors: [{ field: 'fullName', message: 'Enter first and last name' }] });
-  const phone = `${env.defaultCountryCode}${input.mobile}`;
-  return sequelize.transaction({ isolationLevel: require('sequelize').Transaction.ISOLATION_LEVELS.SERIALIZABLE }, async (transaction) => {
-    const clinic = await Clinic.findOne({ where: { id: clinicId, status: 'active' }, transaction, lock: transaction.LOCK.UPDATE });
-    if (!clinic) throw notFound('Active clinic not found');
-    const branch = await Branch.findOne({ where: { id: branchId, clinicId, status: 'active' }, transaction, lock: transaction.LOCK.UPDATE });
-    if (!branch) throw badRequest('Select an active branch that belongs to the selected clinic', { code: 'INVALID_BRANCH' });
-    const duplicate = await ClinicPatient.findOne({ where: { clinicId, phone }, transaction, lock: transaction.LOCK.UPDATE });
-    if (duplicate) throw conflict(`This phone number is already registered at ${clinic.name} as ${duplicate.patientNumber}`, { code: 'PATIENT_DUPLICATE' });
-    const patientNumber = `P-${clinicId}-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
-    const patient = await ClinicPatient.create({
-      clinicId, branchId, patientNumber, firstName, lastName, phone,
-      dateOfBirth: input.dateOfBirth, gender: input.gender,
-      email: input.email || null, address: input.address || null,
-      city: input.city || null, state: input.state || null,
-      district: input.district || null, postalCode: input.postalCode || null,
-      bloodGroup: input.bloodGroup || null,
-      emergencyContactPhone: input.emergencyContactMobile ? `${env.defaultCountryCode}${input.emergencyContactMobile}` : null,
-      status: 'active', createdBy: req.user.id,
-    }, { transaction });
-    await audit.log({ userId: req.user.id, clinicId, action: 'patient.registered_by_super_admin', entityType: 'patient', entityId: patient.id, req, transaction, metadata: { branchId, patientNumber } });
-    return { ...(await clinicPatientDetails(patient.id, transaction)).toJSON(), patientNumber };
-  });
+  await platformSubscriptions.ensureClinicLimit(clinicId, 'maxPatients');
+  const emergencyContactPhone = input.emergencyContactMobile ? `${env.defaultCountryCode}${input.emergencyContactMobile}` : null;
+  const result = await require('./patientIdentityService').registerGlobal({ name: fullName, mobile: input.mobile, email: input.email || null,
+    dateOfBirth: input.dateOfBirth, gender: input.gender, address: input.address || null, city: input.city || null,
+    state: input.state || null, postalCode: input.postalCode || null, emergencyContactPhone, provisional: true }, req.user.id, req, clinicId, branchId, 'super_admin', {
+      firstName, lastName, dateOfBirth: input.dateOfBirth, gender: input.gender, address: input.address || null,
+      city: input.city || null, district: input.district || null, state: input.state || null, postalCode: input.postalCode || null,
+      bloodGroup: input.bloodGroup || null, emergencyContactPhone,
+    });
+  return clinicPatientDetails(result.association.id);
 }
 
 async function clinicPatientDetails(id, transaction) {

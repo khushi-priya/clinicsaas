@@ -46,6 +46,7 @@ export default function PatientLoginForm() {
       ) : (
         <form onSubmit={sendOtp} className="space-y-4" noValidate>
           <ErrorMessage>{error}</ErrorMessage>
+          <p className="text-sm text-slate-600">If your clinic created your patient account, choose this option. Verifying the code activates a pending account and signs you in.</p>
           <Input label="Mobile number or email" icon={Smartphone} value={identifier} onChange={(e) => setIdentifier(e.target.value)} error={error2} placeholder="+91 98765 43210" required />
           <Button type="submit" loading={loading} className="w-full">Send code</Button>
         </form>

@@ -118,7 +118,21 @@ const sendOtp = asyncHandler(async (req, res) => {
   const parsed = parseIdentifier(identifier);
   if (!parsed) throw badRequest('Enter a valid email address or mobile number');
   const info = await otpService.issue({ identifier: parsed.value, purpose: OTP_PURPOSE.REGISTRATION });
-  return success(res, { message: info.delivered === false ? 'Verification code could not be delivered' : 'Verification code sent', data: { expiresInSeconds: info.expiresInSeconds, resendAfterSeconds: info.resendAfterSeconds, delivered: info.delivered !== false, deliveryMode: info.deliveryMode, deliveryMessage: info.delivered === false ? (info.deliveryMode === 'console' ? 'SMS is not configured for phone delivery. In development, use the code printed in the backend terminal. Configure SMS_PROVIDER=webhook, SMS_API_URL and SMS_API_KEY in backend/.env to text real phones.' : 'The SMS gateway did not deliver the code. Check its configuration and try again.') : null } });
+  const deliveryMessage = info.deliveryMode === 'console'
+    ? 'Development mode: the verification code was printed in the backend terminal.'
+    : info.delivered === false
+      ? 'The verification code could not be delivered. Please check the delivery configuration and try again.'
+      : null;
+  return success(res, {
+    message: 'Verification code issued',
+    data: {
+      expiresInSeconds: info.expiresInSeconds,
+      resendAfterSeconds: info.resendAfterSeconds,
+      delivered: info.delivered !== false,
+      deliveryMode: info.deliveryMode,
+      deliveryMessage,
+    },
+  });
 });
 
 /** POST /auth/verify-otp - registration (marks identifier verified) or login (patient OTP login). */

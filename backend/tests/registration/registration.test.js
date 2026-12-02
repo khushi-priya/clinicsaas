@@ -30,6 +30,8 @@ describe('clinic registration', () => {
     expect(done.status).toBe(201);
     expect(done.body.data.awaitingApproval).toBe(true);
     expect(done.body.data.clinic.status).toBe('pending'); // not auto-activated while approval is required
+    const createdClinic = await h.models.Clinic.findByPk(done.body.data.clinic.id);
+    expect(createdClinic.triageEnabled).toBe(true); // preserve the existing required-triage default
 
     const owner = await h.models.User.findOne({ where: { email: 'owner@sunrise.test' } });
     expect(owner.status).toBe('inactive');
@@ -187,6 +189,22 @@ describe('patient registration', () => {
     expect((await c.get('/auth/me')).status).toBe(200);
   });
 
+  test.each(['+919833333333', '919844444444'])('accepts an Indian mobile in %s format and stores its canonical number', async (mobile) => {
+    const c = h.client();
+    const started = await c.post('/register/patient', patient({ mobile, email: null }));
+    expect(started.status).toBe(200);
+    const canonical = mobile.endsWith('3333333') ? '+919833333333' : '+919844444444';
+    expect(started.body.data.verification.identifier).toBe(canonical);
+  });
+
+  test('rejects malformed Indian mobile numbers before starting registration', async () => {
+    const c = h.client();
+    for (const mobile of ['+9198765432', '9198765432100', '1234567890']) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await c.post('/register/patient', patient({ mobile, email: null }))).status).toBe(400);
+    }
+  });
+
   test('a patient cannot register as clinic owner or employee, or smuggle a role', async () => {
     const c = h.client();
     for (const extra of [{ role: 'clinic_owner' }, { roleId: 3 }, { clinicId: 1 }, { clinic: { name: 'X' } }]) {
@@ -217,5 +235,41 @@ describe('patient registration', () => {
     const login = await c.post('/auth/verify-otp', { identifier: '9811111111', purpose: 'login', otp });
     expect(login.status).toBe(200);
     expect(login.body.data.dashboardPath).toBe('/patient/dashboard');
+  });
+
+  test('clinic-created pending patient activates through OTP and can enter the Patient Portal', async () => {
+    const { clinic, branch, owner } = await h.createTenant('Activation Clinic', 'activation');
+    const { c: ownerClient, res: ownerLogin } = await h.loginAs(owner.email);
+    expect(ownerLogin.status).toBe(200);
+    const mobile = '+919833333222';
+    const created = await ownerClient.post('/clinic/operations/patients', {
+      firstName: 'Clinic', lastName: 'Created', phone: '9833333222', email: 'clinic.created@example.test', branchId: branch.id,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.data.activation.status).toBe('pending');
+
+    let user = await h.models.User.findByPk(created.body.data.userId);
+    expect(user.status).toBe('pending');
+    expect(user.passwordHash).toBeNull();
+    const clinicPatient = await h.models.ClinicPatient.findOne({ where: { clinicId: clinic.id, userId: user.id } });
+    expect(clinicPatient.id).toBe(created.body.data.id);
+    expect(clinicPatient.status).toBe('active'); // clinic workflow is usable before portal activation
+    expect(h.lastOtp(mobile)).toMatch(/^\d{6}$/);
+
+    const cooldown = await ownerClient.post(`/clinic/operations/patients/${clinicPatient.id}/resend-activation`, {});
+    expect(cooldown.status).toBe(429);
+    expect(cooldown.body.code).toBe('OTP_COOLDOWN');
+    await h.skipCooldown();
+    const resent = await ownerClient.post(`/clinic/operations/patients/${clinicPatient.id}/resend-activation`, {});
+    expect(resent.status).toBe(200);
+
+    const patientClient = h.client();
+    const login = await patientClient.post('/auth/verify-otp', { identifier: mobile, purpose: 'login', otp: h.lastOtp(mobile) });
+    expect(login.status).toBe(200);
+    expect(login.body.data.dashboardPath).toBe('/patient/dashboard');
+    user = await h.models.User.findByPk(user.id);
+    expect(user.status).toBe('active');
+    expect(user.mobileVerifiedAt).toBeTruthy();
+    expect((await patientClient.get('/auth/me')).status).toBe(200);
   });
 });

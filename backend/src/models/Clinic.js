@@ -35,6 +35,8 @@ module.exports = (sequelize, DataTypes) =>
       currency: { type: DataTypes.STRING(3), allowNull: true },
       dateFormat: { type: DataTypes.STRING(30), allowNull: true },
       language: { type: DataTypes.STRING(12), allowNull: true },
+      triageEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+      checkInEarlyMinutes: { type: DataTypes.SMALLINT.UNSIGNED, allowNull: false, defaultValue: 30 },
       registrationNumber: { type: DataTypes.STRING(100), allowNull: true },
       website: { type: DataTypes.STRING(255), allowNull: true },
       doctorCount: { type: DataTypes.INTEGER, allowNull: true },

@@ -34,6 +34,7 @@ async function saveTest(ctx, actorId, id, body, req) {
 }
 
 async function createOrder(ctx, scope, actorId, body, req) {
+  if (ctx.role.slug !== 'doctor') throw forbidden('Only a doctor can place a laboratory order.');
   if (!scope.allBranches && !scope.branchIds.includes(Number(body.branchId))) throw notFound('Branch not found');
   const [consultation, branch, tests] = await Promise.all([
     ClinicConsultation.findOne({ where: { id: body.consultationId, clinicId: ctx.clinicId, branchId: body.branchId } }),
@@ -47,7 +48,7 @@ async function createOrder(ctx, scope, actorId, body, req) {
   if (tests.some((test) => !test.allowRepeat) && tests.some((test, i) => !test.allowRepeat && tests.findIndex((other) => other.id === test.id) !== i)) throw badRequest('A test that does not allow repeats cannot be ordered twice.');
   return sequelize.transaction(async (transaction) => {
     const order = await ClinicLabOrder.create({ clinicId: ctx.clinicId, branchId: branch.id, patientId: consultation.patientId, appointmentId: consultation.appointmentId, consultationId: consultation.id, doctorMembershipId: consultation.doctorMembershipId, priority: body.priority, notes: body.notes || null, orderedBy: actorId }, { transaction });
-    const items = await ClinicLabOrderItem.bulkCreate(tests.map((test) => ({ clinicId: ctx.clinicId, orderId: order.id, testId: test.id })), { transaction, returning: true });
+    const items = await ClinicLabOrderItem.bulkCreate(tests.map((test) => ({ clinicId: ctx.clinicId, orderId: order.id, testId: test.id, unitPriceAtOrder: test.price })), { transaction, returning: true });
     await recordEvent({ ctx, actorId, req, transaction, order, action: 'order_received', toStatus: 'ordered', metadata: { itemCount: items.length } });
     return ClinicLabOrder.findByPk(order.id, { include: orderIncludes, transaction });
   });

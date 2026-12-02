@@ -64,7 +64,7 @@ async function assertCanManage(ctx, membership) {
     throw forbidden('Only the clinic owner can manage the owner account', { code: 'OWNER_PROTECTED' });
   }
   const perms = await permissionService.permissionsOfRole(membership.roleId);
-  if (!permissionService.canDelegateAll(ctx.permissions, perms)) {
+  if (!permissionService.canDelegateForActor(ctx, perms)) {
     throw forbidden('This employee has more authority than you', { code: 'EMPLOYEE_ABOVE_AUTHORITY' });
   }
 }

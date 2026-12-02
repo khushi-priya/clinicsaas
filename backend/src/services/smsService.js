@@ -2,6 +2,7 @@
 
 const { env } = require('../config/environment');
 const { outbox } = require('./emailService');
+const { AppError } = require('../utils/errors');
 
 /**
  * Provider abstraction for SMS. Providers are small functions registered below.
@@ -25,22 +26,29 @@ const providers = {
 async function sendSms({ to, message }) {
   const provider = providers[env.sms.provider];
   if (provider) {
-    await provider({ to, message });
+    if (env.sms.provider === 'webhook' && (!env.sms.apiUrl || !env.sms.apiKey)) {
+      throw new AppError(503, 'SMS delivery is not configured. Set SMS_API_URL and SMS_API_KEY on the backend.', { code: 'SMS_NOT_CONFIGURED' });
+    }
+    try {
+      await provider({ to, message });
+    } catch (_err) {
+      // Never return provider response bodies or credentials to the client or logs.
+      throw new AppError(502, 'The SMS provider could not deliver the verification code. Please try again.', { code: 'SMS_DELIVERY_FAILED' });
+    }
     return { delivered: true, mode: env.sms.provider };
   }
-  if (env.isProd) {
-    // eslint-disable-next-line no-console
-    console.error('[sms] SMS_PROVIDER is not configured - message was not delivered');
-    return { delivered: false, mode: 'none' };
-  }
-  outbox.push({ channel: 'sms', to, text: message, at: new Date() });
-  if (outbox.length > 200) outbox.shift();
-  if (!env.isTest) {
+  if (env.nodeEnv === 'development') {
     // eslint-disable-next-line no-console
     console.log(`\n[DEV SMS - provider not configured]\n  to: ${to}\n  ${message}\n`);
+    return { delivered: true, mode: 'console' };
   }
-  // Console delivery is useful in development but does not reach the recipient's phone.
-  return { delivered: false, mode: 'console' };
+  if (env.isProd) throw new AppError(503, 'SMS delivery is not configured. Set SMS_PROVIDER=webhook, SMS_API_URL and SMS_API_KEY on the backend.', { code: 'SMS_NOT_CONFIGURED' });
+  if (env.isTest) {
+    outbox.push({ channel: 'sms', to, text: message, at: new Date() });
+    if (outbox.length > 200) outbox.shift();
+    return { delivered: false, mode: 'test-outbox' };
+  }
+  throw new AppError(503, 'SMS delivery is not configured.', { code: 'SMS_NOT_CONFIGURED' });
 }
 
 module.exports = { sendSms };

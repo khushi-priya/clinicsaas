@@ -31,6 +31,8 @@ const updateProfile = z.object({
 
 const updateSettings = z.object({
   timeZone: optionalText(100),
+  triageEnabled: z.boolean().optional(),
+  checkInEarlyMinutes: z.coerce.number().int().min(0).max(240).optional(),
   currency: z.preprocess((value) => value === '' || value === null ? undefined : value, z.string().trim().regex(/^[A-Z]{3}$/).optional()),
   dateFormat: z.enum(['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD']).optional(),
   language: z.preprocess((value) => value === '' || value === null ? undefined : value, z.string().trim().regex(/^[a-z]{2}(-[A-Z]{2})?$/).optional()),

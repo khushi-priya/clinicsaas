@@ -212,11 +212,11 @@ async function initiatePatient(req, data) {
       resendAfterSeconds: sent.resendAfterSeconds,
       delivered: sent.delivered !== false,
       deliveryMode: sent.deliveryMode || (sent.alreadySent ? 'existing' : 'provider'),
-      deliveryMessage: sent.delivered === false
-        ? (sent.deliveryMode === 'console'
-          ? 'SMS is not configured for phone delivery. In development, use the code printed in the backend terminal. To text real phones, configure SMS_PROVIDER=webhook, SMS_API_URL and SMS_API_KEY in backend/.env.'
-          : 'The verification code could not be delivered to this phone. Check the SMS gateway configuration and try again.')
-        : null,
+      deliveryMessage: sent.deliveryMode === 'console'
+        ? 'Development mode: the verification code was printed in the backend terminal.'
+        : sent.delivered === false
+          ? 'The verification code could not be delivered to this phone. Check the SMS gateway configuration and try again.'
+          : null,
     },
   };
 }
@@ -255,7 +255,7 @@ async function completePatient(req) {
     );
     await PatientProfile.create({ userId: created.id, dateOfBirth: p.dateOfBirth, gender: p.gender }, { transaction });
     await UserPlatformRole.create({ userId: created.id, roleId: patientRole.id }, { transaction });
-    await audit.log({ userId: created.id, action: AUDIT.PATIENT_REGISTERED, entityType: 'user', entityId: created.id, req, transaction });
+    await audit.log({ userId: created.id, action: AUDIT.PATIENT_REGISTERED, entityType: 'user', entityId: created.id, req, transaction, metadata: { registrationSource: 'patient_self_registration', verificationStatus: 'verified' } });
     return created;
   });
 

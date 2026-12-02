@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const { env } = require('../config/environment');
 const { OTPVerification } = require('../models');
 const { generateOtp, hashOtp, safeEqualHex } = require('../utils/tokenGenerator');
-const { badRequest, tooMany } = require('../utils/errors');
+const { badRequest, tooMany, AppError } = require('../utils/errors');
 const notifications = require('./notificationService');
 
 const minutes = (n) => n * 60 * 1000;
@@ -39,12 +39,14 @@ async function issue({ identifier, purpose, userId = null, transaction } = {}) {
 
   const otp = generateOtp(6);
   const expiresAt = new Date(now.getTime() + minutes(env.otp.expiryMinutes));
+  const delivery = await notifications.sendOtp({ identifier, purpose, otp });
+  if (delivery.delivered === false && !env.isTest) {
+    throw new AppError(503, 'The verification code could not be delivered. Please check the delivery configuration and try again.', { code: 'OTP_DELIVERY_FAILED' });
+  }
   await OTPVerification.create(
     { userId, identifier, purpose, otpHash: hashOtp(otp, identifier, purpose), expiresAt },
     { transaction }
   );
-
-  const delivery = await notifications.sendOtp({ identifier, purpose, otp });
   return {
     expiresAt,
     expiresInSeconds: env.otp.expiryMinutes * 60,
@@ -99,11 +101,16 @@ async function consumeVerified({ identifier, purpose, transaction }) {
     where: { identifier, purpose, consumedAt: null, verifiedAt: { [Op.gte]: cutoff } },
     order: [['id', 'DESC']],
     transaction,
+    ...(transaction ? { lock: transaction.LOCK.UPDATE } : {}),
   });
   if (!row) {
     throw badRequest(`Please verify ${identifier} before continuing`, { code: 'OTP_NOT_VERIFIED' });
   }
-  await row.update({ consumedAt: new Date() }, { transaction });
+  const [claimed] = await OTPVerification.update(
+    { consumedAt: new Date() },
+    { where: { id: row.id, consumedAt: null }, transaction }
+  );
+  if (!claimed) throw badRequest('This verification code has already been used. Request a new one.', { code: 'OTP_INVALID' });
   return row;
 }
 
